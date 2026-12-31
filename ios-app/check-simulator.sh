@@ -42,3 +42,9 @@ await navigator.share({files:[new File(["{}"], "carnet-whist.json", {type:"appli
 JS
 sed 's#/boot\.js"></script>#/app.js"></script><script type="module" src="/check.js"></script>#' build/index.html > "$page"
 open_app 4-partage 20
+
+# Small copies in the log, readable where the full-size pictures cannot be downloaded.
+for shot in build/shots/*.png; do
+  sips -s format jpeg -s formatOptions 55 --resampleWidth 420 "$shot" --out build/small.jpg >/dev/null
+  echo "PICTURE $(basename "$shot" .png) $(base64 -i build/small.jpg | tr -d '\n')"
+done
