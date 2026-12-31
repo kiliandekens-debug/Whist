@@ -7,6 +7,17 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.15.1 — 2026-12-31
+
+### Modifié
+- Partie : chaque donne tient sur une ligne, pour en voir une douzaine sans défiler sur un grand iPhone.
+- Partie : les joueurs sont affichés du premier au dernier, dans les totaux comme dans les donnes.
+- Encodage : le classement et les points restent affichés en haut de la fenêtre.
+- Whist : les joueurs qui ont pris le contrat sont encadrés dans chaque donne.
+
+### Corrigé
+- iPhone : la bande blanche entre l’heure et l’en-tête coloré est plus fine.
+
 ## 1.15.0 — 2026-12-31
 
 ### Modifié
