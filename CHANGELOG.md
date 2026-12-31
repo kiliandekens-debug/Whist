@@ -7,6 +7,24 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.13.0 — 2026-12-31
+
+### Ajouté
+- Supprimer une donne encodée par erreur, depuis sa fenêtre de modification, avec « Annuler ».
+- Whist : « Tout le monde passe » note une donne sans points et fait tourner le donneur.
+- Whist et Rikiki ont chacun leurs couleurs et leur étiquette : partie, annonces, accueil, historique, groupes et fiches.
+- Accueil : un bouton pour lancer un Whist, un autre pour un Rikiki.
+
+### Corrigé
+- L’image partagée d’une partie de Rikiki affiche Rikiki, avec ses propres couleurs et ses cartes.
+- Un score encodé pendant une synchronisation ne peut plus se perdre.
+- Rikiki au-delà de 13 cartes : le donneur peut dépasser le chiffre qui lui est interdit.
+- Remplacer une partie en cours peut s’annuler juste après.
+- Un joueur supprimé puis recréé avec le même pseudo retrouve ses statistiques.
+- Rikiki : la partie peut se terminer même quand les annonces sont déjà notées.
+- Barème : les points d’un Duo 13 gagné se règlent uniquement sur la ligne Capot, qui les fixait déjà.
+- Rikiki : les réglages saisis restent en place après un passage par « Comment jouer ? ».
+
 ## 1.12.1 — 2026-11-16
 
 ### Modifié

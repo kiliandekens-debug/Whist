@@ -41,13 +41,32 @@ export function declarationWon(contract, entry, tricks) {
   return contract.target === 0 || contract.exact ? tricks === contract.target : tricks >= contract.target;
 }
 
-export function rolesFor({players, dealer: openingDealer, type}, roundIndex = 0) {
+export function rolesFor({players, dealer: openingDealer, type, rounds = []}, roundIndex = 0) {
   const count = players.length;
-  const dealer = (openingDealer + roundIndex) % count;
+  // The deal passes to the left each round. A round keeps its own dealer once an earlier one was removed.
+  let known = Math.min(roundIndex, rounds.length - 1);
+  while (known >= 0 && rounds[known].dealer == null) known--;
+  const dealer = ((known < 0 ? openingDealer : rounds[known].dealer) + roundIndex - Math.max(known, 0)) % count;
   // Only whist sits a fifth player out; everyone plays every round of rikiki.
   const dead = type !== "rikiki" && count === 5 ? (dealer + 1) % count : null;
   const first = ((dead ?? dealer) + 1) % count;
   return {dealer, dead, first};
+}
+
+// Everyone passed: nobody scores, but the deal moves on.
+export const passedDeal = "pass";
+export const passedRound = game => ({contract:passedDeal, entries:[], tricks:null, doubled:false, rules:{}, values:game.players.map(() => 0)});
+
+// Takes a round out without changing who dealt the ones after it.
+export function removeRound(game, index) {
+  const last = index === game.rounds.length - 1;
+  const rounds = game.rounds.map((round, at) => at > index ? {...round, dealer:rolesFor(game, at).dealer} : round);
+  rounds.splice(index, 1);
+  game.rounds = rounds;
+  if (!game.plan) return;
+  // The last rikiki deal is played again; an earlier one leaves the plan with its number of cards.
+  if (last) delete game.pending;
+  else game.plan = game.plan.filter((_, at) => at !== index);
 }
 
 export function calculateRound(game, roundIndex, contract, entries, tricks, doubled, overrides) {

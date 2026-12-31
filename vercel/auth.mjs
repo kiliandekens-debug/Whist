@@ -34,7 +34,7 @@ function forgetUser() {
 function showLogin(message = "Retrouve tes parties et tes scores sur tous tes appareils.") {
   const field = "display:block;width:100%;min-height:52px;margin:12px 0 24px;padding:12px;font:inherit;border:1px solid #b8c2b8;border-radius:12px;box-sizing:border-box";
   app.innerHTML = `<section class="wrap narrow page">
-    <div class="page-head"><h1>On se fait un whist ?</h1><p id="login-message"></p></div>
+    <div class="page-head"><h1>On se fait une partie ?</h1><p id="login-message"></p></div>
     <form id="login-form" class="surface" style="padding:clamp(20px,5vw,36px)">
       <label for="login-email">Ton adresse e-mail</label>
       <input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254"
@@ -250,7 +250,7 @@ async function manageFollowLink(action = "get") {
   dialog.querySelector("input").addEventListener("focus", event => event.target.select());
   dialog.querySelector("#follow-send").addEventListener("click", async () => {
     try {
-      if (navigator.share) await navigator.share({title:"Whist en direct", url});
+      if (navigator.share) await navigator.share({title:"Partie en direct", url});
       else {
         await navigator.clipboard.writeText(url);
         dialog.querySelector("#follow-status").textContent = "Lien copié.";

@@ -1,5 +1,5 @@
 import {createCloudStore, canonical} from "./cloud.mjs";
-import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, rikikiPlan, rikikiPoints} from "./score.mjs";
+import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints} from "./score.mjs";
 import {playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
 
 const app = document.querySelector("#app");
@@ -60,6 +60,10 @@ let fromRules = "home";
 let fromHelp = "home";
 let toastTimer;
 let restoreFocus;
+const gameNames = {whist:"Whist", rikiki:"Rikiki"};
+const kindOf = game => game?.type === "rikiki" ? "rikiki" : "whist";
+// The label that tells the two games apart wherever they are listed together.
+const gameBadge = kind => `<span class="game-badge" data-kind="${kind}"><span aria-hidden="true">${kind === "rikiki" ? "★" : "♠"}</span>${gameNames[kind]}</span>`;
 const suits = ["♠", "♥", "♣", "♦", "★", "●", "▲", "■"];
 const icons = {
   plus:'<path d="M12 5v14M5 12h14"/>',
@@ -119,9 +123,12 @@ const cloud = document.body.dataset.storage === "supabase" ? createCloudStore({
   read:() => data,
   write(snapshot, meta) {
     if (snapshot !== data) {
+      // Keep the same objects when nothing changed: an open score window writes into them.
       const next = normalize(snapshot);
-      replaced ||= canonical(next) !== canonical(data);
-      data = next;
+      if (canonical(next) !== canonical(data)) {
+        data = next;
+        replaced = true;
+      }
     }
     persist({...data,_supabase:meta});
   },
@@ -201,6 +208,12 @@ function render() {
     app.innerHTML = `<section class="wrap narrow page">${head("Oups, cet écran a planté", "Ton carnet n’est pas perdu. Recharge l’application ; si ça recommence, exporte une sauvegarde.")}
       <div class="page-actions"><button class="btn secondary" data-action="export-data">Exporter le carnet</button><button class="btn primary" data-action="reload">Recharger</button></div></section>`;
   }
+  // Screens that belong to one game take its colours and its name.
+  const kind = ["board", "watch"].includes(page) ? kindOf(data.active ?? data.history[0]) : page === "archive" ? kindOf(viewedGame)
+    : ["setup", "table", "rikiki"].includes(page) ? kindOf(draft) : "whist";
+  document.body.dataset.game = kind;
+  const wordmark = document.querySelector(".brand-wordmark strong");
+  if (wordmark) wordmark.textContent = gameNames[kind];
   void syncWakeLock();
   document.querySelectorAll("[data-nav]").forEach(button => {
     if (button.dataset.nav === page) button.setAttribute("aria-current", "page");
@@ -231,15 +244,15 @@ function home() {
   const game = data.active;
   return `<div class="wrap home-screen${game ? " has-game" : ""}">
     <section class="hero" aria-labelledby="home-title">
-      <div class="hero-copy"><p class="home-note">Whist à 4 ou 5 · Rikiki de 2 à 8</p><h1 id="home-title">On se fait<br>un <em>whist&nbsp;?</em></h1></div>
+      <div class="hero-copy"><p class="home-note">Whist à 4 ou 5 · Rikiki de 2 à 8</p><h1 id="home-title">On se fait<br>une <em>partie&nbsp;?</em></h1></div>
       <div class="card-fan" aria-hidden="true">
         <div class="playing-card card-back"><span>A ♥︎</span><b>♥︎</b><span>A ♥︎</span></div>
         <div class="playing-card card-front"><span>A ♣︎</span><b class="club-friend">♣︎<i></i></b><span>A ♣︎</span></div>
       </div>
-      ${game ? "" : `<button class="btn primary hero-launch" data-action="new">Nouvelle partie ${icon("arrow")}</button>`}
+      ${game ? "" : `<div class="hero-launch"><button class="btn primary" data-action="new" data-value="whist"><span aria-hidden="true">♠</span> Whist</button><button class="btn launch-rikiki" data-action="new" data-value="rikiki"><span aria-hidden="true">★</span> Rikiki</button></div>`}
     </section>
-    ${game ? `<section class="home-game surface" aria-labelledby="home-game-title">
-      <div class="home-game-heading"><h2 id="home-game-title">Partie en cours</h2><span class="home-turn">${game.type === "rikiki" ? "Rikiki, donne " : "Tour "}${game.rounds.length + 1}</span></div>
+    ${game ? `<section class="home-game surface" data-kind="${kindOf(game)}" aria-labelledby="home-game-title">
+      <div class="home-game-heading"><div>${gameBadge(kindOf(game))}<h2 id="home-game-title">Partie en cours</h2></div><span class="home-turn">${game.type === "rikiki" ? "Donne " : "Tour "}${game.rounds.length + 1}</span></div>
       <ul class="home-game-players" aria-label="Joueurs de la partie">${game.players.map((name,seat) => `<li>${avatar(seat)}<span title="${escape(name)}">${escape(name)}</span></li>`).join("")}</ul>
       <div class="home-game-actions"><button class="btn primary" data-action="resume">Reprendre ${icon("arrow")}</button><button class="btn secondary" data-action="new">Nouvelle partie</button></div>
     </section>` : ""}
@@ -259,7 +272,7 @@ function homeCards() {
   const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
   const id = escape(game.id);
   const last = `<section class="home-card surface" aria-labelledby="home-last-title">
-    <div class="home-card-heading"><h2 id="home-last-title">Dernière partie</h2><small>${game.type === "rikiki" ? "Rikiki, " : ""}${formatDate(game.finished)}</small></div>
+    <div class="home-card-heading"><div>${gameBadge(kindOf(game))}<h2 id="home-last-title">Dernière partie</h2></div><small>${formatDate(game.finished)}</small></div>
     <ol class="home-ranking" role="list">${rows.map(({points, seat}) => `<li><span class="home-rank medal${ranks[seat]}">${ranks[seat]}</span><span class="home-rank-name">${escape(game.players[seat])}</span><strong class="${color(points)}">${signed(points)}</strong></li>`).join("")}</ol>
     <a class="text-action" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${id}">Revoir la partie ${icon("arrow")}</a>
   </section>`;
@@ -269,7 +282,7 @@ function homeCards() {
   const leaders = games < 2 ? [] : data.roster.map(player => ({player, record:general.get(player.id)}))
     .filter(item => item.record).sort((a, b) => b.record.wins - a.record.wins || b.record.points - a.record.points).slice(0, 3);
   const podium = leaders.length ? `<section class="home-card surface" aria-labelledby="home-podium-title">
-    <div class="home-card-heading"><h2 id="home-podium-title">Classement ${kind === "rikiki" ? "Rikiki" : "Whist"}</h2><small>${games} parties terminées</small></div>
+    <div class="home-card-heading"><div>${gameBadge(kind)}<h2 id="home-podium-title">Classement</h2></div><small>${games} parties terminées</small></div>
     <ol class="home-ranking" role="list">${leaders.map(({player, record}, index) => `<li><span class="home-rank medal${index + 1}">${index + 1}</span><span class="home-rank-name">${escape(player.nickname)}<small>${record.wins} victoire${plural(record.wins)}</small></span><strong class="${color(record.points)}">${signed(record.points)}</strong></li>`).join("")}</ol>
     <a class="text-action" href="/classements" data-action="statistics">Tous les classements ${icon("arrow")}</a>
   </section>` : "";
@@ -285,7 +298,7 @@ function setup() {
     ${data.groups.length ? `<div class="group-shortcuts" role="group" aria-label="Tables habituelles">${data.groups.map((group, index) => `<button type="button" class="quiet" data-action="use-group" data-value="${index}">${icon("users")} ${escape(group.name)}</button>`).join("")}</div>` : ""}
     <form id="setup-form">
       <fieldset class="player-count"><legend>Jeu</legend><div class="count-options">
-        ${[["whist", "Whist"], ["rikiki", "Rikiki"]].map(([value, label]) => `<label><input type="radio" name="game" value="${value}" ${kind === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
+        ${[["whist", "Whist"], ["rikiki", "Rikiki"]].map(([value, label]) => `<label data-kind="${value}"><input type="radio" name="game" value="${value}" ${kind === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
       </div></fieldset>
       <fieldset class="player-count"><legend>Nombre de joueurs</legend><div class="count-options">
         ${playerCounts[kind].map(size => `<label><input type="radio" name="size" value="${size}" ${count === size ? "checked" : ""}><span>${size}${kind === "whist" ? " joueurs" : ""}</span></label>`).join("")}
@@ -308,8 +321,7 @@ function rikikiOptions() {
   const count = draft.players.length;
   const limit = Math.floor(52 / count);
   // Start from the settings of the last rikiki game, as far as they fit this table.
-  const settings = draft.rikiki ??= {dealer:0, min:1, shape:"updown", success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings, max:Math.floor(51 / count)};
-  if (data.rikikiSettings?.max < settings.max) settings.max = data.rikikiSettings.max;
+  const settings = draft.rikiki ??= {dealer:0, min:1, shape:"updown", success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings, max:Math.min(Math.floor(51 / count), data.rikikiSettings?.max ?? Infinity)};
   settings.max = Math.min(settings.max, limit);
   settings.min = Math.min(settings.min, settings.max);
   if (settings.dealer >= count) settings.dealer = 0;
@@ -386,22 +398,23 @@ function gameView(game, finished) {
   const roles = finished || complete ? null : rolesFor(game, played);
   const leaders = game.players.filter((_, index) => ranks[index] === 1);
   const heading = finished ? "Partie terminée" : complete ? "Partie complète" : (rikikiGame ? "Donne " : "Tour ") + (played + 1);
-  const eyebrow = finished ? formatDate(game.finished) + (rikikiGame ? ", Rikiki" : "")
+  const eyebrow = finished ? formatDate(game.finished)
     : !rikikiGame ? "Feuille de score, " + game.players.length + " joueurs"
-    : complete ? "Rikiki, toutes les donnes sont jouées"
-    : "Rikiki, " + cards + " carte" + plural(cards) + " · donne " + (played + 1) + " sur " + game.plan.length + (game.pending?.trump ? " · " + trumpLabel(game.pending.trump) : "");
+    : complete ? "Toutes les donnes sont jouées"
+    : cards + " carte" + plural(cards) + " · donne " + (played + 1) + " sur " + game.plan.length + (game.pending?.trump ? " · " + trumpLabel(game.pending.trump) : "");
   const bids = rikikiGame && !finished ? game.pending?.bids : null;
   let controls = "";
   if (finished && !viewer) controls = `<div class="board-actions"><button class="btn secondary" data-action="rematch">Rejouer</button><button class="btn primary" data-action="share-game">${icon("share")} Partager le résultat</button></div>`;
   else if (viewer || finished) controls = "";
   else if (!rikikiGame) controls = `<div class="board-actions"><button class="btn primary" data-action="add-score">${icon("plus")} Ajouter un score</button><button class="btn secondary" data-action="finish" ${played ? "" : "disabled"}>Terminer la partie</button></div>`;
   else if (complete) controls = `<div class="board-actions share-actions"><button class="btn primary" data-action="finish">Terminer la partie ${icon("arrow")}</button></div>`;
-  else if (bids) controls = `<div class="board-actions"><button class="btn primary" data-action="rk-tricks">${icon("plus")} Encoder les plis</button><button class="btn secondary" data-action="rk-bids">Modifier les annonces</button></div>`;
+  else if (bids) controls = `<div class="board-actions"><button class="btn primary" data-action="rk-tricks">${icon("plus")} Encoder les plis</button><button class="btn secondary" data-action="rk-bids">Modifier les annonces</button></div>
+    ${played ? '<button class="quiet finish-early" data-action="finish">Terminer la partie sans jouer cette donne</button>' : ""}`;
   else controls = `<div class="board-actions"><button class="btn primary" data-action="rk-bids">${icon("plus")} Encoder les annonces</button><button class="btn secondary" data-action="finish" ${played ? "" : "disabled"}>Terminer la partie</button></div>`;
   return `<section class="board-hero"><div class="wrap"><div class="board-nav">
     ${viewer ? '<span class="live-badge"><i aria-hidden="true"></i>Suivi en direct</span>' : finished ? `${back("history", "Historique")}<button class="board-cancel" type="button" data-action="delete-game">Supprimer la partie</button>` : `${back("home")}<button class="board-cancel" type="button" data-action="cancel-game">Annuler la partie</button>`}
   </div><div class="board-top${finished ? " is-finished" : ""}">
-    <h1>${heading}</h1><span class="eyebrow">${eyebrow}</span>
+    <h1>${heading}</h1>${gameBadge(kindOf(game))}<span class="eyebrow">${eyebrow}</span>
     ${finished ? `<div class="board-leader">${icon("scores")}<span>${leaders.length > 1 ? "En tête ex æquo" : "En tête"}<strong>${leaders.map(escape).join(", ")}</strong></span></div>` : ""}
   </div></div></section>
   <section class="wrap board-body" data-player-count="${game.players.length}">
@@ -419,7 +432,7 @@ const trumpLabel = trump => trump === "none" ? "sans atout" : "atout " + trump;
 function helpPage() {
   const rules = {success:10, trick:2, miss:2, ...data.rikikiSettings};
   return `<section class="wrap narrow page help-page">${back("help-back", "Retour")}${head("Comment jouer", "L’essentiel du Rikiki et du Whist, et comment les noter ici.")}
-    <h2 class="profile-title">Rikiki</h2>
+    <h2 class="profile-title">${gameBadge("rikiki")}</h2>
     <p class="body-copy">À chaque donne, chacun annonce combien de plis il pense faire. Le but est de tomber juste : ni plus, ni moins.</p>
     <ol class="help-steps">
       <li><strong>La donne.</strong> Le donneur distribue le nombre de cartes prévu, le même pour tous. Il retourne la carte suivante : sa couleur est l’atout. S’il ne reste pas de carte, la donne se joue sans atout.</li>
@@ -429,7 +442,7 @@ function helpPage() {
       <li><strong>La suite.</strong> Le donneur passe au joueur suivant et le nombre de cartes change selon le déroulement choisi, par exemple de 1 jusqu’au maximum puis retour à 1.</li>
     </ol>
     <p class="hint">Dans le carnet : encode les annonces, jouez la donne, puis encode les plis. Les chiffres impossibles sont grisés ou remplis tout seuls.</p>
-    <h2 class="profile-title">Whist</h2>
+    <h2 class="profile-title">${gameBadge("whist")}</h2>
     <p class="body-copy">À quatre (ou cinq avec un mort), chaque donne commence par les annonces. Le contrat le plus fort l’emporte ; à hauteur égale, la couleur la plus forte gagne : cœur, carreau, trèfle, pique.</p>
     <ol class="help-steps">
       <li><strong>Duo.</strong> Deux joueurs s’associent pour faire au moins le nombre de plis annoncé, de 8 à 13.</li>
@@ -553,7 +566,13 @@ function bestRound(game) {
   }));
   return best;
 }
+// Each game has its own table for the picture to share: green felt for whist, midnight blue for rikiki.
+const shareLooks = {
+  whist:{title:"♠  Whist", felt:["#2f5d47", "#17322a"], edge:"#d6e2a540", soft:"#ecdfc5", accent:"#f6ca69", deep:"#1b392d"},
+  rikiki:{title:"★  Rikiki", felt:["#4a4a94", "#1f1f4b"], edge:"#c3c4ff45", soft:"#dcdcf2", accent:"#ff9f80", deep:"#26265a"},
+};
 function shareImage(game) {
+  const look = shareLooks[kindOf(game)];
   const sums = totals(game);
   const ranks = ranksFor(sums);
   const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
@@ -585,8 +604,8 @@ function shareImage(game) {
 
   // Felt table with the faint diagonal weave of the home screen.
   const felt = pen.createLinearGradient(0, 0, width, canvas.height);
-  felt.addColorStop(0, "#2f5d47");
-  felt.addColorStop(1, "#17322a");
+  felt.addColorStop(0, look.felt[0]);
+  felt.addColorStop(1, look.felt[1]);
   pen.fillStyle = felt;
   pen.fillRect(0, 0, width, canvas.height);
   pen.strokeStyle = "#ffffff09";
@@ -597,24 +616,24 @@ function shareImage(game) {
     pen.lineTo(offset + canvas.height, canvas.height);
     pen.stroke();
   }
-  pen.strokeStyle = "#d6e2a540";
+  pen.strokeStyle = look.edge;
   pen.lineWidth = 3;
   pen.beginPath();
   pen.roundRect(24, 24, width - 48, canvas.height - 48, 52);
   pen.stroke();
 
   pen.textBaseline = "alphabetic";
-  pen.fillStyle = "#f6ca69";
-  font(38, 750);
-  pen.fillText("♠  Carnet de Whist", 84, 122);
-  pen.fillStyle = "#ecdfc5";
+  pen.fillStyle = look.accent;
+  font(58, 800, display);
+  pen.fillText(look.title, 82, 130);
+  pen.fillStyle = look.soft;
   font(32, 500);
   pen.textAlign = "right";
   pen.fillText(formatDate(game.finished), width - 84, 122);
   pen.textAlign = "left";
 
-  // Two fanned aces, as on the home screen.
-  const card = (x, y, angle, paper, ink, suit) => {
+  // Fanned cards, as on the home screen.
+  const card = (x, y, angle, paper, ink, suit, rank = "A") => {
     pen.save();
     pen.translate(x, y);
     pen.rotate(angle * Math.PI / 180);
@@ -629,22 +648,29 @@ function shareImage(game) {
     pen.fillStyle = ink;
     pen.textAlign = "center";
     font(40, 800, display);
-    pen.fillText("A", -74, -98);
+    pen.fillText(rank, -74, -98);
     font(34, 700);
     pen.fillText(suit, -74, -60);
     font(140, 700);
-    pen.fillText(suit, 0, 52);
+    pen.fillText(rank === "A" ? suit : rank, 0, 52);
     pen.restore();
   };
-  card(822, 372, -13, "#eda58d", "#8f2f27", "♥");
-  card(900, 396, 9, "#fff6dc", "#28533f", "♣");
+  if (kindOf(game) === "rikiki") {
+    // Rikiki is about hitting your announcement: three small cards numbered like bids.
+    card(838, 398, -17, "#ff9f80", "#26265a", "★", "0");
+    card(878, 374, -3, "#dcdcf2", "#3d3d82", "★", "1");
+    card(918, 398, 11, "#fff6dc", "#b9432b", "★", "2");
+  } else {
+    card(822, 372, -13, "#eda58d", "#8f2f27", "♥");
+    card(900, 396, 9, "#fff6dc", "#28533f", "♣");
+  }
 
-  pen.fillStyle = "#ecdfc5";
+  pen.fillStyle = look.soft;
   font(30, 700);
   pen.letterSpacing = "6px";
   pen.fillText(winners.length > 1 ? "VAINQUEURS EX ÆQUO" : "VAINQUEUR", 86, 250);
   pen.letterSpacing = "0px";
-  pen.fillStyle = "#f6ca69";
+  pen.fillStyle = look.accent;
   let size = 190;
   const champion = winners.map(row => game.players[row.seat]).join(" & ");
   do { font(size, 800, display); size -= 10; } while (size > 70 && pen.measureText(champion).width > 590);
@@ -653,13 +679,13 @@ function shareImage(game) {
   font(64, 800, display);
   const lead = signed(winners[0].points) + " point" + plural(Math.abs(winners[0].points));
   pen.fillText(lead, 84, 512);
-  pen.fillStyle = "#ecdfc5";
+  pen.fillStyle = look.soft;
   font(32, 500);
   pen.fillText(count + " donne" + plural(count) + " · " + game.players.length + " joueurs", 86, 568);
 
   // Final ranking.
   panel(listTop, listHeight);
-  const medals = [["#f6ca69", "#1b392d"], ["#dfe3dc", "#23332b"], ["#ecc9a9", "#5a3018"]];
+  const medals = [[look.accent, look.deep], ["#dfe3dc", "#23332b"], ["#ecc9a9", "#5a3018"]];
   rows.forEach(({points, seat}, index) => {
     const middle = listTop + 22 + index * 122 + 61;
     if (index) {
@@ -743,7 +769,7 @@ function shareImage(game) {
 
   if (feat) {
     pen.textAlign = "center";
-    pen.fillStyle = "#f6ca69";
+    pen.fillStyle = look.accent;
     font(28, 700);
     pen.letterSpacing = "5px";
     pen.fillText("LE COUP DE LA PARTIE", width / 2, featTop + 54);
@@ -752,7 +778,7 @@ function shareImage(game) {
     font(44, 750, display);
     pen.fillText(fit(game.players[feat.seat] + " · " + (feat.contract ?? "Contrat") + " · " + signed(feat.points), width - 180), width / 2, featTop + 116);
   }
-  return new Promise(resolve => canvas.toBlob(blob => resolve(blob && new File([blob], "whist.png", {type:"image/png"})), "image/png"));
+  return new Promise(resolve => canvas.toBlob(blob => resolve(blob && new File([blob], kindOf(game) + ".png", {type:"image/png"})), "image/png"));
 }
 async function shareGame(game) {
   const text = shareText(game);
@@ -776,6 +802,8 @@ function roundTable(game) {
   return `<div class="surface score-table-wrap"><table class="score-table" aria-label="Points par donne"><thead><tr><th scope="col">Contrat</th>${game.players.map((name, seat) => `<th scope="col">${avatar(seat)}<span>${escape(name)}</span></th>`).join("")}</tr></thead>
   <tbody>${game.rounds.map((round, index) => {
     const {dead} = rolesFor(game, index);
+    const passed = round.contract === passedDeal;
+    const contract = passed ? {label:"Donne passée"} : byId[round.contract];
     const played = round.entries.map(entry => {
       const name = escape(game.players[entry.seat]);
       if (byId[round.contract].outcomeOnly) {
@@ -784,8 +812,8 @@ function roundTable(game) {
       }
       return round.tricks === null ? name + " (" + entry.tricks + ")" : name;
     }).join(" / ");
-    const result = byId[round.contract].outcomeOnly || round.tricks === null ? played : played + ", " + round.tricks + " pli" + plural(round.tricks);
-    const name = escape(byId[round.contract].label);
+    const result = passed ? "tout le monde passe" : contract.outcomeOnly || round.tricks === null ? played : played + ", " + round.tricks + " pli" + plural(round.tricks);
+    const name = escape(contract.label);
     const editLabel = `Modifier le tour ${index + 1}`;
     const summary = `${name}${round.doubled ? " ×2" : ""}<small>Tour ${index + 1}, ${result}</small>`;
     const first = viewer ? `<div class="score-edit">${summary}</div>`
@@ -806,7 +834,7 @@ function history() {
     const sums = totals(game);
     const best = Math.max(...sums);
     const winners = game.players.filter((_, seat) => sums[seat] === best);
-    return `<article class="list-item surface"><div><strong>${game.players.map(escape).join(", ")}</strong><small>${game.type === "rikiki" ? "Rikiki, " : ""}${formatDate(game.finished)}, ${game.rounds.length} donne${plural(game.rounds.length)}</small><small>${winners.length > 1 ? "Vainqueurs" : "Vainqueur"} : ${winners.map(escape).join(", ")} (${signed(best)})</small></div><a class="btn secondary" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">Voir ${icon("arrow")}</a></article>`;
+    return `<article class="list-item surface" data-kind="${kindOf(game)}"><div>${gameBadge(kindOf(game))}<strong>${game.players.map(escape).join(", ")}</strong><small>${formatDate(game.finished)}, ${game.rounds.length} donne${plural(game.rounds.length)}</small><small>${winners.length > 1 ? "Vainqueurs" : "Vainqueur"} : ${winners.map(escape).join(", ")} (${signed(best)})</small></div><a class="btn secondary" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">Voir ${icon("arrow")}</a></article>`;
   };
   return `<section class="wrap narrow page">${back("home")}${head("Historique", "Retrouve le classement et les donnes de tes parties terminées.")}
     ${filters}
@@ -818,7 +846,7 @@ function history() {
 const groupKind = group => group.type ?? (playerCounts.whist.includes(group.players.length) ? "whist" : "rikiki");
 function groups() {
   return `<section class="wrap narrow page">${draft ? back("setup", "Prénoms") : back("home")}${head("Groupes de joueurs", "Retrouve tes tables habituelles sans ressaisir les noms.")}
-    ${data.groups.length ? `<div class="list">${data.groups.map((group, index) => `<article class="list-item surface group-item"><div><strong>${escape(group.name)}</strong><small>${groupKind(group) === "rikiki" ? "Rikiki" : "Whist"}, ${group.players.map(escape).join(", ")}</small>
+    ${data.groups.length ? `<div class="list">${data.groups.map((group, index) => `<article class="list-item surface group-item" data-kind="${groupKind(group)}"><div>${gameBadge(groupKind(group))}<strong>${escape(group.name)}</strong><small>${group.players.map(escape).join(", ")}</small>
       <span class="group-tools"><button class="text-action" data-action="rename-group" data-value="${index}">Renommer</button><button class="text-action roster-delete" data-action="delete-group" data-value="${index}">Supprimer</button></span></div>
       <button class="btn secondary" data-action="use-group" data-value="${index}">Choisir ${icon("arrow")}</button></article>`).join("")}</div>` : empty("♦", "Aucun groupe enregistré", "Tu peux enregistrer les joueurs que tu viens de saisir ou ceux de ta dernière partie.")}
     <div class="page-actions">${data.last ? `<button class="btn secondary" data-action="last-group">Reprendre les derniers joueurs</button>` : ""}<button class="btn primary" data-action="save-group" ${validNames(draft?.players, draft?.type) || data.last ? "" : "disabled"}>Enregistrer un groupe</button></div>
@@ -845,7 +873,7 @@ function playerProfile() {
   const summary = playerSummary(data, player.id);
   const metric = (value, label, tone = "") => `<article class="surface"><strong class="${tone}">${value}</strong><span>${label}</span></article>`;
   const mean = record => signed(Math.round(record.points / record.games * 10) / 10).replace(".", ",");
-  const section = (title, record, last) => record.games ? `<h2 class="profile-title">${title}</h2>
+  const section = (title, record, last) => record.games ? `<h2 class="profile-title">${gameBadge(title.toLowerCase())}</h2>
     <div class="player-metrics four">${metric(record.games, "Partie" + plural(record.games))}${metric(record.wins, "Victoire" + plural(record.wins))}${metric(signed(record.points), "Points cumulés", color(record.points))}${last}</div>
     <p class="hint">${title === "Rikiki" ? "Moyenne " + mean(record) + " par partie. " : ""}Meilleure partie ${signed(record.best)}, moins bonne ${signed(record.worst)}.</p>
     <ul class="profile-recent" role="list">${record.recent.map(game => `<li><a class="text-action" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">${formatDate(game.finished)}</a><span>${ordinal(game.rank)} sur ${game.players}</span><strong class="${color(game.points)}">${signed(game.points)}</strong></li>`).join("")}</ul>` : "";
@@ -921,9 +949,11 @@ function ruleInput(items, fields, sign, label) {
 }
 function ruleRow(contract) {
   const {label, target, bonus, id} = contract;
-  const base = ruleInput([contract], ["win"], "+", label + ", Gagné");
+  // Winning a Duo 13 is always a capot, so its points are set on the capot row.
+  const allTricks = target === 13 && contract.capot != null;
+  const base = allTricks ? "<small>Voir capot</small>" : ruleInput([contract], ["win"], "+", label + ", Gagné");
   const loss = ruleInput([contract], ["loss"], "−", label + ", Perdu");
-  const step = bonus == null ? "" : ruleInput([contract], ["bonus"], "+", label + ", Pli en plus") +
+  const step = bonus == null ? "" : (allTricks ? "" : ruleInput([contract], ["bonus"], "+", label + ", Pli en plus")) +
     ruleInput([contract], ["penalty"], "−", label + ", Pli manquant");
   const goal = target === 0 ? "Pas de pli" : target + " pli" + plural(target);
   return `<tr class="${id === "piccolo" ? "piccolo-row" : ""}"><th scope="row">${label}<small>${goal}</small></th><td>${base}</td><td>${step}</td><td>${loss}</td></tr>`;
@@ -976,9 +1006,9 @@ function openScore(index = null) {
   const game = page === "archive" ? viewedGame : data.active;
   const round = index === null ? null : game?.rounds[index];
   if (!game || (index !== null && !round)) return;
-  score = round ? {game, index, mode:byId[round.contract].mode, contract:round.contract, entries:round.entries.map(entry => ({...entry})), tricks:round.tricks, doubled:round.doubled, rules:{...round.rules}}
+  score = round && round.contract !== passedDeal ? {game, index, mode:byId[round.contract].mode, contract:round.contract, entries:round.entries.map(entry => ({...entry})), tricks:round.tricks, doubled:round.doubled, rules:{...round.rules}}
     : {game, index, mode:"duo", contract:null, entries:[], tricks:null, doubled:false, rules:null};
-  if (round && byId[round.contract].outcomeOnly) {
+  if (byId[round?.contract]?.outcomeOnly) {
     score.entries = round.entries.map(entry => ({seat:entry.seat,
       won:declarationWon(byId[round.contract], entry, round.entries.length === 2 ? entry.tricks : round.tricks)}));
     score.tricks = null;
@@ -1037,6 +1067,7 @@ function renderScore() {
       <div class="entry-grid">
       <fieldset><legend>Contrat</legend><div class="mode-tabs">${Object.entries(modes).map(([key, mode]) => `<button aria-pressed="${key === score.mode}" data-action="mode" data-value="${key}"><span aria-hidden="true">${mode.suit}</span>${mode.name}</button>`).join("")}</div>
       <div class="chips" data-mode="${score.mode}">${contracts.filter(item => item.mode === score.mode && (item.id !== "piccolo" || game.piccolo)).map(item => `<button aria-pressed="${item.id === score.contract}" data-action="contract" data-value="${item.id}">${item.label}</button>`).join("")}</div>
+      ${game.rounds[score.index]?.contract === passedDeal ? "" : '<button class="quiet pass-deal" data-action="pass-deal">Tout le monde passe</button>'}
       <p class="suit-order"><span>Ordre des couleurs</span><span class="suit-rank" role="img" aria-label="De la plus forte à la moins forte : cœur, carreau, trèfle, pique">${[["♥","Cœur",true],["♦","Carreau",true],["♣","Trèfle"],["♠","Pique"]].map(([suit, name, red]) => `<b class="${red ? "red-suit" : ""}">${suit}</b> ${name}`).join('<i aria-hidden="true">›</i>')}</span></p></fieldset>
       <fieldset><legend>Qui joue ?</legend><p class="hint player-hint">${playerHint}</p><div class="pick-players">
       ${game.players.map((name, seat) => seat === dead ? "" : `<button ${contract ? "" : "disabled"} aria-label="${escape(name)}" aria-pressed="${score.entries.some(entry => entry.seat === seat)}" data-action="player" data-value="${seat}">${avatar(seat)}<span class="pick-name">${escape(name)}</span></button>`).join("")}</div></fieldset>
@@ -1051,6 +1082,7 @@ function renderScore() {
     </div>
     <div class="score-footer" data-player-count="${game.players.length}">
       ${values ? `<div class="score-preview" aria-label="Aperçu des points">${values.map((value, seat) => `<span class="${seat === dead ? "dead-cell" : color(value)}"><small>${escape(game.players[seat])}</small>${signed(value)}${seat === dead ? "<small>Mort</small>" : ""}</span>`).join("")}</div>` : ""}
+      ${score.index === null || !canRemoveRound(game) ? "" : `<button class="quiet roster-delete remove-round" data-action="remove-round" data-value="${score.index}">Supprimer cette donne</button>`}
       <div class="dialog-actions"><button class="btn secondary" data-action="close">Annuler</button><button class="btn primary" data-action="confirm-score" ${values ? "" : "disabled"}>${icon("check")}${score.index === null ? "Confirmer" : "Enregistrer"}</button></div>
     </div>`);
   if (focusData?.action) {
@@ -1059,6 +1091,25 @@ function renderScore() {
     same?.focus({preventScroll:true});
   }
   dialog.scrollTop = scroll;
+}
+// A finished game keeps at least one deal.
+const canRemoveRound = game => game === data.active || game.rounds.length > 1;
+function deleteRound(index) {
+  const game = page === "archive" ? viewedGame : data.active;
+  if (!game?.rounds[index] || !canRemoveRound(game)) return;
+  const {rounds, plan, pending} = game;
+  const screen = page;
+  removeRound(game, index);
+  save();
+  dialog.close();
+  render();
+  tell("Donne supprimée.", {label:"Annuler", run() {
+    // The notebook may have been replaced since, for example by another device.
+    if (data.active !== game && !data.history.includes(game)) return tell("Cette partie a changé entre-temps.");
+    Object.assign(game, {rounds}, plan && {plan}, pending && {pending});
+    save();
+    if (page === screen) render();
+  }});
 }
 function openRikiki(phase, index = null) {
   const game = page === "archive" ? viewedGame : data.active;
@@ -1093,10 +1144,15 @@ function rikikiPicker(kind, seat, selected, max, target, closed = null) {
   const action = kind === "bids" ? "rk-bid" : "rk-made";
   const who = escape(rikiki.game.players[seat]);
   // A long row of numbers stops being readable past a normal hand; step instead.
-  if (max > 13) return `<div class="stepper">
-    <button aria-label="Un de moins pour ${who}" data-action="${action}" data-step="-1" data-value="${(selected ?? 0) - 1}" data-seat="${seat}" ${selected ? "" : "disabled"}>−</button>
+  if (max > 13) {
+    // Step over the number closed to the dealer.
+    const less = (selected ?? 0) - 1 - Number((selected ?? 0) - 1 === closed);
+    const more = (selected ?? -1) + 1 + Number((selected ?? -1) + 1 === closed);
+    return `<div class="stepper">
+    <button aria-label="Un de moins pour ${who}" data-action="${action}" data-step="-1" data-value="${less}" data-seat="${seat}" ${less < 0 ? "disabled" : ""}>−</button>
     <output>${selected ?? "–"}</output>
-    <button aria-label="Un de plus pour ${who}" data-action="${action}" data-step="1" data-value="${(selected ?? -1) + 1}" data-seat="${seat}" ${selected === max ? "disabled" : ""}>+</button></div>`;
+    <button aria-label="Un de plus pour ${who}" data-action="${action}" data-step="1" data-value="${more}" data-seat="${seat}" ${more > max ? "disabled" : ""}>+</button></div>`;
+  }
   return `<div class="tricks">${Array.from({length:max + 1}, (_, n) => `<button aria-label="${n} pli${plural(n)} pour ${who}${n === closed ? ", interdit au donneur" : ""}" aria-pressed="${n === selected}" class="${n === target ? "target" : ""}${n === closed ? " closed" : ""}" data-action="${action}" data-value="${n}" data-seat="${seat}" ${n === closed ? "disabled" : ""}>${n}</button>`).join("")}</div>`;
 }
 function renderRikiki() {
@@ -1116,7 +1172,8 @@ function renderRikiki() {
   const others = bids.filter((_, seat) => seat !== dealer);
   const closed = game.hook && showBids && filled(others) && cards - sum(others) >= 0 ? cards - sum(others) : null;
   // A number chosen before the others spoke may have become the closed one.
-  if (closed !== null && bids[dealer] === closed) bids[dealer] = null;
+  // With steppers the others only pass through it, so the dealer's number stays and the message explains.
+  if (closed !== null && bids[dealer] === closed && cards <= 13) bids[dealer] = null;
   // With a single card, the closed number leaves the dealer only one thing to say.
   if (closed !== null && cards === 1) bids[dealer] = 1 - closed;
   const warning = closed === null ? "" : ", ne peut pas annoncer " + closed;
@@ -1142,6 +1199,7 @@ function renderRikiki() {
       <p class="rikiki-total">${showBids ? `Annoncés <strong>${sum(bids)}</strong> pour ${cards} carte${plural(cards)}` : ""}${showBids && showTricks ? " · " : ""}${showTricks ? `Plis encodés <strong>${sum(tricks)}</strong> sur ${cards}` : ""}</p>
       ${problems.map(text => `<p class="error" role="alert">${text}</p>`).join("")}
       ${rikiki.values ? `<div class="score-preview" style="grid-template-columns:repeat(${Math.min(count, 4)},minmax(0,1fr))" aria-label="Aperçu des points">${rikiki.values.map((value, seat) => `<span class="${color(value)}"><small>${escape(game.players[seat])}</small>${signed(value)}</span>`).join("")}</div>` : ""}
+      ${rikiki.index === null || !canRemoveRound(game) ? "" : `<button class="quiet roster-delete remove-round" data-action="remove-round" data-value="${rikiki.index}">Supprimer cette donne</button>`}
       <div class="dialog-actions"><button class="btn secondary" data-action="close">Annuler</button><button class="btn primary" data-action="rk-confirm" ${ready ? "" : "disabled"}>${icon("check")}${phase === "edit" ? "Enregistrer" : "Confirmer"}</button></div>
     </div>`);
   if (focusData?.action) {
@@ -1168,6 +1226,8 @@ function recordRikiki() {
   if (!values) return;
   const before = totals(game);
   const round = {cards, bids:[...bids], tricks:[...tricks], values, ...(rikiki.trump ? {trump:rikiki.trump} : {})};
+  const dealer = game.rounds[index]?.dealer;
+  if (dealer != null) round.dealer = dealer;
   if (index === null) {
     game.rounds.push(round);
     delete game.pending;
@@ -1244,13 +1304,16 @@ function celebrateGame() {
   document.body.append(burst);
   setTimeout(() => burst.remove(), 1600);
 }
-function recordScore() {
-  const values = scoreValues();
-  if (!values) return;
+function recordScore(passed = false) {
+  const values = passed ? null : scoreValues();
+  if (!passed && !values) return;
   const {game, index, contract, entries, tricks, doubled} = score;
   const before = totals(game);
   const rules = {...(score.rules ?? game.overrides?.[contract])};
-  const round = {contract, entries, tricks:byId[contract].target === 0 && entries.length === 2 ? null : tricks, doubled, rules, values};
+  const round = passed ? passedRound(game)
+    : {contract, entries, tricks:byId[contract].target === 0 && entries.length === 2 ? null : tricks, doubled, rules, values};
+  const dealer = game.rounds[index]?.dealer;
+  if (dealer != null) round.dealer = dealer;
   if (index === null) game.rounds.push(round);
   else game.rounds[index] = round;
   save();
@@ -1260,10 +1323,10 @@ function recordScore() {
   const button = app.querySelector(index === null ? '[data-action="add-score"]' : '[data-action="edit-score"][data-value="' + index + '"]');
   button?.focus({preventScroll:true});
   if (index === null) button?.scrollIntoView({block:"nearest"});
-  tell(index === null ? "C’est noté !" : "Voilà, c’est corrigé.");
+  tell(index !== null ? "Voilà, c’est corrigé." : passed ? "Donne passée, le donneur change." : "C’est noté !");
 }
-function launchGame() {
-  const playerIds = draftPlayerIds().map((id,index) => id ?? registerPlayer(data.roster,draft.players[index]).id);
+function launchGame(announce = true) {
+  const playerIds = draftPlayerIds().map((id,index) => id ?? registerPlayer(data.roster,draft.players[index],data).id);
   if (draft.type === "rikiki") {
     const {dealer, min, max, shape, success, trick, miss, hook} = draft.rikiki;
     data.active = {type:"rikiki", players:[...draft.players], playerIds, dealer, rounds:[], scoringVersion:2, overrides:{}, piccolo:false,
@@ -1277,7 +1340,7 @@ function launchGame() {
   save();
   if (dialog.open) dialog.close();
   go("board");
-  if (data.active.type === "rikiki") openRikiki("bids");
+  if (announce && data.active.type === "rikiki") openRikiki("bids");
 }
 const undo = (restore, next) => ({label:"Annuler", run() {
   restore();
@@ -1331,7 +1394,7 @@ dialog.addEventListener("change", async event => {
 });
 const actions = {
   home() { draft = null; go("home"); },
-  new() { newDraft(); },
+  new(kind) { newDraft(); if (kind) { draft.type = kind; render(); } },
   resume() { go("board"); },
   history() { go("history"); },
   "view-game"(id) { viewedGame = data.history.find(game => game.id === id); go("archive"); },
@@ -1359,10 +1422,15 @@ const actions = {
     app.querySelector('[data-action="swap"][data-value="' + value + '"]')?.focus();
   },
   start() {
-    if (data.active) ask("Remplacer la partie en cours ?", "Cette action efface les donnes de la partie en cours.", "confirm-start", "Remplacer et lancer");
+    if (data.active) ask("Remplacer la partie en cours ?", "Cette action efface les donnes de la partie en cours. Tu pourras annuler juste après.", "confirm-start", "Remplacer et lancer");
     else launchGame();
   },
-  "confirm-start"() { launchGame(); },
+  "confirm-start"() {
+    const before = {active:data.active, last:data.last, lastPlayerIds:data.lastPlayerIds, lastType:data.lastType, rikikiSettings:data.rikikiSettings};
+    // An open window would cover the message, so the first announcements wait for a tap here.
+    launchGame(false);
+    tell("Partie remplacée.", undo(() => { Object.assign(data, before); }, "board"));
+  },
   groups() { go("groups"); },
   players() { go("players"); },
   "view-player"(id) { viewedPlayerId = id; go("profile"); },
@@ -1372,7 +1440,7 @@ const actions = {
   "delete-player"(id) {
     playerToDelete = id;
     const player = data.roster.find(item => item.id === id);
-    ask("Supprimer " + escape(player.nickname) + " ?", "Ce joueur sera retiré du répertoire, des suggestions et des classements. Ses anciennes parties resteront consultables avec leurs scores.", "confirm-delete-player", "Supprimer le joueur");
+    ask("Supprimer " + escape(player.nickname) + " ?", "Ce joueur sera retiré du répertoire, des suggestions et des classements. Ses anciennes parties resteront consultables. Si tu le recrées avec le même pseudo, il retrouvera ses statistiques.", "confirm-delete-player", "Supprimer le joueur");
   },
   "confirm-delete-player"() {
     const before = data.roster;
@@ -1470,6 +1538,8 @@ const actions = {
   },
   double(value) { score.doubled = value === "1"; renderScore(); },
   "confirm-score"() { recordScore(); },
+  "pass-deal"() { recordScore(true); },
+  "remove-round"(value) { deleteRound(Number(value)); },
   "cancel-game"() {
     ask("Annuler la partie ?", "Cette partie et ses scores seront effacés.", "confirm-cancel-game", "Oui, annuler la partie", "Garder la partie");
   },
@@ -1634,6 +1704,14 @@ app.addEventListener("input", event => {
     updateSuggestions(event.target);
   }
 });
+// Keep the rikiki settings as they are typed, so reading the rules or going back does not lose them.
+app.addEventListener("input", event => {
+  const field = event.target;
+  if (field.form?.id !== "rikiki-form" || !draft?.rikiki) return;
+  if (field.type === "checkbox") draft.rikiki[field.name] = field.checked;
+  else if (field.name === "shape") draft.rikiki.shape = field.value;
+  else if (field.value !== "" && field.validity.valid) draft.rikiki[field.name] = Number(field.value);
+});
 app.addEventListener("change", event => {
   if (["history-type", "history-player"].includes(event.target.id)) {
     const id = event.target.id;
@@ -1735,7 +1813,7 @@ document.addEventListener("submit", event => {
         form.querySelector(".error").hidden = false;
         return;
       }
-      if (!id) registerPlayer(data.roster,nickname);
+      if (!id) registerPlayer(data.roster,nickname,data);
       if (id) {
         const relabel = (names,ids) => names.map((name,index) => ids?.[index] === id ? nickname : name);
         if (data.active) data.active.players = relabel(data.active.players,data.active.playerIds);
@@ -1766,7 +1844,7 @@ document.addEventListener("submit", event => {
       }
       const fromDraft = validNames(draft?.players, draft?.type);
       const players = (validNames(draft?.players, draft?.type) ? draft.players : data.last).map(player => player.trim());
-      const playerIds = players.map(player => registerPlayer(data.roster,player).id);
+      const playerIds = players.map(player => registerPlayer(data.roster,player,data).id);
       data.groups.push({name, players, playerIds, type:fromDraft ? draft.type ?? "whist" : data.lastType ?? "whist"});
       save();
       dialog.close();
