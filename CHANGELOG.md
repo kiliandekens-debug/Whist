@@ -12,8 +12,11 @@ l’application vient de `package.json`.
 ### Ajouté
 - Supprimer une donne encodée par erreur, depuis sa fenêtre de modification, avec « Annuler ».
 - Whist : « Tout le monde passe » note une donne sans points et fait tourner le donneur.
+- Whist et Rikiki ont chacun leurs couleurs et leur étiquette : partie, annonces, accueil, historique, groupes et fiches.
+- Accueil : un bouton pour lancer un Whist, un autre pour un Rikiki.
 
 ### Corrigé
+- L’image partagée d’une partie de Rikiki affiche Rikiki, avec ses propres couleurs et ses cartes.
 - Un score encodé pendant une synchronisation ne peut plus se perdre.
 - Rikiki au-delà de 13 cartes : le donneur peut dépasser le chiffre qui lui est interdit.
 - Remplacer une partie en cours peut s’annuler juste après.

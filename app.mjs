@@ -60,6 +60,10 @@ let fromRules = "home";
 let fromHelp = "home";
 let toastTimer;
 let restoreFocus;
+const gameNames = {whist:"Whist", rikiki:"Rikiki"};
+const kindOf = game => game?.type === "rikiki" ? "rikiki" : "whist";
+// The label that tells the two games apart wherever they are listed together.
+const gameBadge = kind => `<span class="game-badge" data-kind="${kind}"><span aria-hidden="true">${kind === "rikiki" ? "★" : "♠"}</span>${gameNames[kind]}</span>`;
 const suits = ["♠", "♥", "♣", "♦", "★", "●", "▲", "■"];
 const icons = {
   plus:'<path d="M12 5v14M5 12h14"/>',
@@ -204,6 +208,12 @@ function render() {
     app.innerHTML = `<section class="wrap narrow page">${head("Oups, cet écran a planté", "Ton carnet n’est pas perdu. Recharge l’application ; si ça recommence, exporte une sauvegarde.")}
       <div class="page-actions"><button class="btn secondary" data-action="export-data">Exporter le carnet</button><button class="btn primary" data-action="reload">Recharger</button></div></section>`;
   }
+  // Screens that belong to one game take its colours and its name.
+  const kind = ["board", "watch"].includes(page) ? kindOf(data.active ?? data.history[0]) : page === "archive" ? kindOf(viewedGame)
+    : ["setup", "table", "rikiki"].includes(page) ? kindOf(draft) : "whist";
+  document.body.dataset.game = kind;
+  const wordmark = document.querySelector(".brand-wordmark strong");
+  if (wordmark) wordmark.textContent = gameNames[kind];
   void syncWakeLock();
   document.querySelectorAll("[data-nav]").forEach(button => {
     if (button.dataset.nav === page) button.setAttribute("aria-current", "page");
@@ -234,15 +244,15 @@ function home() {
   const game = data.active;
   return `<div class="wrap home-screen${game ? " has-game" : ""}">
     <section class="hero" aria-labelledby="home-title">
-      <div class="hero-copy"><p class="home-note">Whist à 4 ou 5 · Rikiki de 2 à 8</p><h1 id="home-title">On se fait<br>un <em>whist&nbsp;?</em></h1></div>
+      <div class="hero-copy"><p class="home-note">Whist à 4 ou 5 · Rikiki de 2 à 8</p><h1 id="home-title">On se fait<br>une <em>partie&nbsp;?</em></h1></div>
       <div class="card-fan" aria-hidden="true">
         <div class="playing-card card-back"><span>A ♥︎</span><b>♥︎</b><span>A ♥︎</span></div>
         <div class="playing-card card-front"><span>A ♣︎</span><b class="club-friend">♣︎<i></i></b><span>A ♣︎</span></div>
       </div>
-      ${game ? "" : `<button class="btn primary hero-launch" data-action="new">Nouvelle partie ${icon("arrow")}</button>`}
+      ${game ? "" : `<div class="hero-launch"><button class="btn primary" data-action="new" data-value="whist"><span aria-hidden="true">♠</span> Whist</button><button class="btn launch-rikiki" data-action="new" data-value="rikiki"><span aria-hidden="true">★</span> Rikiki</button></div>`}
     </section>
-    ${game ? `<section class="home-game surface" aria-labelledby="home-game-title">
-      <div class="home-game-heading"><h2 id="home-game-title">Partie en cours</h2><span class="home-turn">${game.type === "rikiki" ? "Rikiki, donne " : "Tour "}${game.rounds.length + 1}</span></div>
+    ${game ? `<section class="home-game surface" data-kind="${kindOf(game)}" aria-labelledby="home-game-title">
+      <div class="home-game-heading"><div>${gameBadge(kindOf(game))}<h2 id="home-game-title">Partie en cours</h2></div><span class="home-turn">${game.type === "rikiki" ? "Donne " : "Tour "}${game.rounds.length + 1}</span></div>
       <ul class="home-game-players" aria-label="Joueurs de la partie">${game.players.map((name,seat) => `<li>${avatar(seat)}<span title="${escape(name)}">${escape(name)}</span></li>`).join("")}</ul>
       <div class="home-game-actions"><button class="btn primary" data-action="resume">Reprendre ${icon("arrow")}</button><button class="btn secondary" data-action="new">Nouvelle partie</button></div>
     </section>` : ""}
@@ -262,7 +272,7 @@ function homeCards() {
   const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
   const id = escape(game.id);
   const last = `<section class="home-card surface" aria-labelledby="home-last-title">
-    <div class="home-card-heading"><h2 id="home-last-title">Dernière partie</h2><small>${game.type === "rikiki" ? "Rikiki, " : ""}${formatDate(game.finished)}</small></div>
+    <div class="home-card-heading"><div>${gameBadge(kindOf(game))}<h2 id="home-last-title">Dernière partie</h2></div><small>${formatDate(game.finished)}</small></div>
     <ol class="home-ranking" role="list">${rows.map(({points, seat}) => `<li><span class="home-rank medal${ranks[seat]}">${ranks[seat]}</span><span class="home-rank-name">${escape(game.players[seat])}</span><strong class="${color(points)}">${signed(points)}</strong></li>`).join("")}</ol>
     <a class="text-action" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${id}">Revoir la partie ${icon("arrow")}</a>
   </section>`;
@@ -272,7 +282,7 @@ function homeCards() {
   const leaders = games < 2 ? [] : data.roster.map(player => ({player, record:general.get(player.id)}))
     .filter(item => item.record).sort((a, b) => b.record.wins - a.record.wins || b.record.points - a.record.points).slice(0, 3);
   const podium = leaders.length ? `<section class="home-card surface" aria-labelledby="home-podium-title">
-    <div class="home-card-heading"><h2 id="home-podium-title">Classement ${kind === "rikiki" ? "Rikiki" : "Whist"}</h2><small>${games} parties terminées</small></div>
+    <div class="home-card-heading"><div>${gameBadge(kind)}<h2 id="home-podium-title">Classement</h2></div><small>${games} parties terminées</small></div>
     <ol class="home-ranking" role="list">${leaders.map(({player, record}, index) => `<li><span class="home-rank medal${index + 1}">${index + 1}</span><span class="home-rank-name">${escape(player.nickname)}<small>${record.wins} victoire${plural(record.wins)}</small></span><strong class="${color(record.points)}">${signed(record.points)}</strong></li>`).join("")}</ol>
     <a class="text-action" href="/classements" data-action="statistics">Tous les classements ${icon("arrow")}</a>
   </section>` : "";
@@ -288,7 +298,7 @@ function setup() {
     ${data.groups.length ? `<div class="group-shortcuts" role="group" aria-label="Tables habituelles">${data.groups.map((group, index) => `<button type="button" class="quiet" data-action="use-group" data-value="${index}">${icon("users")} ${escape(group.name)}</button>`).join("")}</div>` : ""}
     <form id="setup-form">
       <fieldset class="player-count"><legend>Jeu</legend><div class="count-options">
-        ${[["whist", "Whist"], ["rikiki", "Rikiki"]].map(([value, label]) => `<label><input type="radio" name="game" value="${value}" ${kind === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
+        ${[["whist", "Whist"], ["rikiki", "Rikiki"]].map(([value, label]) => `<label data-kind="${value}"><input type="radio" name="game" value="${value}" ${kind === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
       </div></fieldset>
       <fieldset class="player-count"><legend>Nombre de joueurs</legend><div class="count-options">
         ${playerCounts[kind].map(size => `<label><input type="radio" name="size" value="${size}" ${count === size ? "checked" : ""}><span>${size}${kind === "whist" ? " joueurs" : ""}</span></label>`).join("")}
@@ -388,10 +398,10 @@ function gameView(game, finished) {
   const roles = finished || complete ? null : rolesFor(game, played);
   const leaders = game.players.filter((_, index) => ranks[index] === 1);
   const heading = finished ? "Partie terminée" : complete ? "Partie complète" : (rikikiGame ? "Donne " : "Tour ") + (played + 1);
-  const eyebrow = finished ? formatDate(game.finished) + (rikikiGame ? ", Rikiki" : "")
+  const eyebrow = finished ? formatDate(game.finished)
     : !rikikiGame ? "Feuille de score, " + game.players.length + " joueurs"
-    : complete ? "Rikiki, toutes les donnes sont jouées"
-    : "Rikiki, " + cards + " carte" + plural(cards) + " · donne " + (played + 1) + " sur " + game.plan.length + (game.pending?.trump ? " · " + trumpLabel(game.pending.trump) : "");
+    : complete ? "Toutes les donnes sont jouées"
+    : cards + " carte" + plural(cards) + " · donne " + (played + 1) + " sur " + game.plan.length + (game.pending?.trump ? " · " + trumpLabel(game.pending.trump) : "");
   const bids = rikikiGame && !finished ? game.pending?.bids : null;
   let controls = "";
   if (finished && !viewer) controls = `<div class="board-actions"><button class="btn secondary" data-action="rematch">Rejouer</button><button class="btn primary" data-action="share-game">${icon("share")} Partager le résultat</button></div>`;
@@ -404,7 +414,7 @@ function gameView(game, finished) {
   return `<section class="board-hero"><div class="wrap"><div class="board-nav">
     ${viewer ? '<span class="live-badge"><i aria-hidden="true"></i>Suivi en direct</span>' : finished ? `${back("history", "Historique")}<button class="board-cancel" type="button" data-action="delete-game">Supprimer la partie</button>` : `${back("home")}<button class="board-cancel" type="button" data-action="cancel-game">Annuler la partie</button>`}
   </div><div class="board-top${finished ? " is-finished" : ""}">
-    <h1>${heading}</h1><span class="eyebrow">${eyebrow}</span>
+    <h1>${heading}</h1>${gameBadge(kindOf(game))}<span class="eyebrow">${eyebrow}</span>
     ${finished ? `<div class="board-leader">${icon("scores")}<span>${leaders.length > 1 ? "En tête ex æquo" : "En tête"}<strong>${leaders.map(escape).join(", ")}</strong></span></div>` : ""}
   </div></div></section>
   <section class="wrap board-body" data-player-count="${game.players.length}">
@@ -422,7 +432,7 @@ const trumpLabel = trump => trump === "none" ? "sans atout" : "atout " + trump;
 function helpPage() {
   const rules = {success:10, trick:2, miss:2, ...data.rikikiSettings};
   return `<section class="wrap narrow page help-page">${back("help-back", "Retour")}${head("Comment jouer", "L’essentiel du Rikiki et du Whist, et comment les noter ici.")}
-    <h2 class="profile-title">Rikiki</h2>
+    <h2 class="profile-title">${gameBadge("rikiki")}</h2>
     <p class="body-copy">À chaque donne, chacun annonce combien de plis il pense faire. Le but est de tomber juste : ni plus, ni moins.</p>
     <ol class="help-steps">
       <li><strong>La donne.</strong> Le donneur distribue le nombre de cartes prévu, le même pour tous. Il retourne la carte suivante : sa couleur est l’atout. S’il ne reste pas de carte, la donne se joue sans atout.</li>
@@ -432,7 +442,7 @@ function helpPage() {
       <li><strong>La suite.</strong> Le donneur passe au joueur suivant et le nombre de cartes change selon le déroulement choisi, par exemple de 1 jusqu’au maximum puis retour à 1.</li>
     </ol>
     <p class="hint">Dans le carnet : encode les annonces, jouez la donne, puis encode les plis. Les chiffres impossibles sont grisés ou remplis tout seuls.</p>
-    <h2 class="profile-title">Whist</h2>
+    <h2 class="profile-title">${gameBadge("whist")}</h2>
     <p class="body-copy">À quatre (ou cinq avec un mort), chaque donne commence par les annonces. Le contrat le plus fort l’emporte ; à hauteur égale, la couleur la plus forte gagne : cœur, carreau, trèfle, pique.</p>
     <ol class="help-steps">
       <li><strong>Duo.</strong> Deux joueurs s’associent pour faire au moins le nombre de plis annoncé, de 8 à 13.</li>
@@ -556,7 +566,13 @@ function bestRound(game) {
   }));
   return best;
 }
+// Each game has its own table for the picture to share: green felt for whist, midnight blue for rikiki.
+const shareLooks = {
+  whist:{title:"♠  Whist", felt:["#2f5d47", "#17322a"], edge:"#d6e2a540", soft:"#ecdfc5", accent:"#f6ca69", deep:"#1b392d"},
+  rikiki:{title:"★  Rikiki", felt:["#4a4a94", "#1f1f4b"], edge:"#c3c4ff45", soft:"#dcdcf2", accent:"#ff9f80", deep:"#26265a"},
+};
 function shareImage(game) {
+  const look = shareLooks[kindOf(game)];
   const sums = totals(game);
   const ranks = ranksFor(sums);
   const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
@@ -588,8 +604,8 @@ function shareImage(game) {
 
   // Felt table with the faint diagonal weave of the home screen.
   const felt = pen.createLinearGradient(0, 0, width, canvas.height);
-  felt.addColorStop(0, "#2f5d47");
-  felt.addColorStop(1, "#17322a");
+  felt.addColorStop(0, look.felt[0]);
+  felt.addColorStop(1, look.felt[1]);
   pen.fillStyle = felt;
   pen.fillRect(0, 0, width, canvas.height);
   pen.strokeStyle = "#ffffff09";
@@ -600,24 +616,24 @@ function shareImage(game) {
     pen.lineTo(offset + canvas.height, canvas.height);
     pen.stroke();
   }
-  pen.strokeStyle = "#d6e2a540";
+  pen.strokeStyle = look.edge;
   pen.lineWidth = 3;
   pen.beginPath();
   pen.roundRect(24, 24, width - 48, canvas.height - 48, 52);
   pen.stroke();
 
   pen.textBaseline = "alphabetic";
-  pen.fillStyle = "#f6ca69";
-  font(38, 750);
-  pen.fillText("♠  Carnet de Whist", 84, 122);
-  pen.fillStyle = "#ecdfc5";
+  pen.fillStyle = look.accent;
+  font(58, 800, display);
+  pen.fillText(look.title, 82, 130);
+  pen.fillStyle = look.soft;
   font(32, 500);
   pen.textAlign = "right";
   pen.fillText(formatDate(game.finished), width - 84, 122);
   pen.textAlign = "left";
 
-  // Two fanned aces, as on the home screen.
-  const card = (x, y, angle, paper, ink, suit) => {
+  // Fanned cards, as on the home screen.
+  const card = (x, y, angle, paper, ink, suit, rank = "A") => {
     pen.save();
     pen.translate(x, y);
     pen.rotate(angle * Math.PI / 180);
@@ -632,22 +648,29 @@ function shareImage(game) {
     pen.fillStyle = ink;
     pen.textAlign = "center";
     font(40, 800, display);
-    pen.fillText("A", -74, -98);
+    pen.fillText(rank, -74, -98);
     font(34, 700);
     pen.fillText(suit, -74, -60);
     font(140, 700);
-    pen.fillText(suit, 0, 52);
+    pen.fillText(rank === "A" ? suit : rank, 0, 52);
     pen.restore();
   };
-  card(822, 372, -13, "#eda58d", "#8f2f27", "♥");
-  card(900, 396, 9, "#fff6dc", "#28533f", "♣");
+  if (kindOf(game) === "rikiki") {
+    // Rikiki is about hitting your announcement: three small cards numbered like bids.
+    card(838, 398, -17, "#ff9f80", "#26265a", "★", "0");
+    card(878, 374, -3, "#dcdcf2", "#3d3d82", "★", "1");
+    card(918, 398, 11, "#fff6dc", "#b9432b", "★", "2");
+  } else {
+    card(822, 372, -13, "#eda58d", "#8f2f27", "♥");
+    card(900, 396, 9, "#fff6dc", "#28533f", "♣");
+  }
 
-  pen.fillStyle = "#ecdfc5";
+  pen.fillStyle = look.soft;
   font(30, 700);
   pen.letterSpacing = "6px";
   pen.fillText(winners.length > 1 ? "VAINQUEURS EX ÆQUO" : "VAINQUEUR", 86, 250);
   pen.letterSpacing = "0px";
-  pen.fillStyle = "#f6ca69";
+  pen.fillStyle = look.accent;
   let size = 190;
   const champion = winners.map(row => game.players[row.seat]).join(" & ");
   do { font(size, 800, display); size -= 10; } while (size > 70 && pen.measureText(champion).width > 590);
@@ -656,13 +679,13 @@ function shareImage(game) {
   font(64, 800, display);
   const lead = signed(winners[0].points) + " point" + plural(Math.abs(winners[0].points));
   pen.fillText(lead, 84, 512);
-  pen.fillStyle = "#ecdfc5";
+  pen.fillStyle = look.soft;
   font(32, 500);
   pen.fillText(count + " donne" + plural(count) + " · " + game.players.length + " joueurs", 86, 568);
 
   // Final ranking.
   panel(listTop, listHeight);
-  const medals = [["#f6ca69", "#1b392d"], ["#dfe3dc", "#23332b"], ["#ecc9a9", "#5a3018"]];
+  const medals = [[look.accent, look.deep], ["#dfe3dc", "#23332b"], ["#ecc9a9", "#5a3018"]];
   rows.forEach(({points, seat}, index) => {
     const middle = listTop + 22 + index * 122 + 61;
     if (index) {
@@ -746,7 +769,7 @@ function shareImage(game) {
 
   if (feat) {
     pen.textAlign = "center";
-    pen.fillStyle = "#f6ca69";
+    pen.fillStyle = look.accent;
     font(28, 700);
     pen.letterSpacing = "5px";
     pen.fillText("LE COUP DE LA PARTIE", width / 2, featTop + 54);
@@ -755,7 +778,7 @@ function shareImage(game) {
     font(44, 750, display);
     pen.fillText(fit(game.players[feat.seat] + " · " + (feat.contract ?? "Contrat") + " · " + signed(feat.points), width - 180), width / 2, featTop + 116);
   }
-  return new Promise(resolve => canvas.toBlob(blob => resolve(blob && new File([blob], "whist.png", {type:"image/png"})), "image/png"));
+  return new Promise(resolve => canvas.toBlob(blob => resolve(blob && new File([blob], kindOf(game) + ".png", {type:"image/png"})), "image/png"));
 }
 async function shareGame(game) {
   const text = shareText(game);
@@ -811,7 +834,7 @@ function history() {
     const sums = totals(game);
     const best = Math.max(...sums);
     const winners = game.players.filter((_, seat) => sums[seat] === best);
-    return `<article class="list-item surface"><div><strong>${game.players.map(escape).join(", ")}</strong><small>${game.type === "rikiki" ? "Rikiki, " : ""}${formatDate(game.finished)}, ${game.rounds.length} donne${plural(game.rounds.length)}</small><small>${winners.length > 1 ? "Vainqueurs" : "Vainqueur"} : ${winners.map(escape).join(", ")} (${signed(best)})</small></div><a class="btn secondary" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">Voir ${icon("arrow")}</a></article>`;
+    return `<article class="list-item surface" data-kind="${kindOf(game)}"><div>${gameBadge(kindOf(game))}<strong>${game.players.map(escape).join(", ")}</strong><small>${formatDate(game.finished)}, ${game.rounds.length} donne${plural(game.rounds.length)}</small><small>${winners.length > 1 ? "Vainqueurs" : "Vainqueur"} : ${winners.map(escape).join(", ")} (${signed(best)})</small></div><a class="btn secondary" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">Voir ${icon("arrow")}</a></article>`;
   };
   return `<section class="wrap narrow page">${back("home")}${head("Historique", "Retrouve le classement et les donnes de tes parties terminées.")}
     ${filters}
@@ -823,7 +846,7 @@ function history() {
 const groupKind = group => group.type ?? (playerCounts.whist.includes(group.players.length) ? "whist" : "rikiki");
 function groups() {
   return `<section class="wrap narrow page">${draft ? back("setup", "Prénoms") : back("home")}${head("Groupes de joueurs", "Retrouve tes tables habituelles sans ressaisir les noms.")}
-    ${data.groups.length ? `<div class="list">${data.groups.map((group, index) => `<article class="list-item surface group-item"><div><strong>${escape(group.name)}</strong><small>${groupKind(group) === "rikiki" ? "Rikiki" : "Whist"}, ${group.players.map(escape).join(", ")}</small>
+    ${data.groups.length ? `<div class="list">${data.groups.map((group, index) => `<article class="list-item surface group-item" data-kind="${groupKind(group)}"><div>${gameBadge(groupKind(group))}<strong>${escape(group.name)}</strong><small>${group.players.map(escape).join(", ")}</small>
       <span class="group-tools"><button class="text-action" data-action="rename-group" data-value="${index}">Renommer</button><button class="text-action roster-delete" data-action="delete-group" data-value="${index}">Supprimer</button></span></div>
       <button class="btn secondary" data-action="use-group" data-value="${index}">Choisir ${icon("arrow")}</button></article>`).join("")}</div>` : empty("♦", "Aucun groupe enregistré", "Tu peux enregistrer les joueurs que tu viens de saisir ou ceux de ta dernière partie.")}
     <div class="page-actions">${data.last ? `<button class="btn secondary" data-action="last-group">Reprendre les derniers joueurs</button>` : ""}<button class="btn primary" data-action="save-group" ${validNames(draft?.players, draft?.type) || data.last ? "" : "disabled"}>Enregistrer un groupe</button></div>
@@ -850,7 +873,7 @@ function playerProfile() {
   const summary = playerSummary(data, player.id);
   const metric = (value, label, tone = "") => `<article class="surface"><strong class="${tone}">${value}</strong><span>${label}</span></article>`;
   const mean = record => signed(Math.round(record.points / record.games * 10) / 10).replace(".", ",");
-  const section = (title, record, last) => record.games ? `<h2 class="profile-title">${title}</h2>
+  const section = (title, record, last) => record.games ? `<h2 class="profile-title">${gameBadge(title.toLowerCase())}</h2>
     <div class="player-metrics four">${metric(record.games, "Partie" + plural(record.games))}${metric(record.wins, "Victoire" + plural(record.wins))}${metric(signed(record.points), "Points cumulés", color(record.points))}${last}</div>
     <p class="hint">${title === "Rikiki" ? "Moyenne " + mean(record) + " par partie. " : ""}Meilleure partie ${signed(record.best)}, moins bonne ${signed(record.worst)}.</p>
     <ul class="profile-recent" role="list">${record.recent.map(game => `<li><a class="text-action" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">${formatDate(game.finished)}</a><span>${ordinal(game.rank)} sur ${game.players}</span><strong class="${color(game.points)}">${signed(game.points)}</strong></li>`).join("")}</ul>` : "";
@@ -1371,7 +1394,7 @@ dialog.addEventListener("change", async event => {
 });
 const actions = {
   home() { draft = null; go("home"); },
-  new() { newDraft(); },
+  new(kind) { newDraft(); if (kind) { draft.type = kind; render(); } },
   resume() { go("board"); },
   history() { go("history"); },
   "view-game"(id) { viewedGame = data.history.find(game => game.id === id); go("archive"); },

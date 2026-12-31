@@ -840,3 +840,27 @@ a.text-action {text-decoration:none}
 .pass-deal {width:100%;min-height:38px;margin-top:6px;border:1px dashed var(--line);font-size:12px}
 .remove-round {display:flex;margin:0 auto 6px;min-height:36px;padding-block:4px}
 .finish-early {display:flex;margin:4px auto 0;text-decoration:underline;text-underline-offset:4px}
+/* Two games, two tables: whist keeps the green felt, rikiki plays on midnight blue and coral. */
+:root {--whist:#28533f;--whist-tint:#dfe9d6;--rikiki:#45458f;--rikiki-tint:#e4e3f6}
+:root[data-theme="dark"] {--whist:#93cfab;--whist-tint:#254230;--rikiki:#b9b9f5;--rikiki-tint:#34346a}
+body[data-game="rikiki"] {--felt:#45458f;--felt-deep:#26265a;--lime:#ff9f80;--lime-light:#e9e7f8;--accent:#5a4fc0}
+[data-theme="dark"] body[data-game="rikiki"] {--felt:#b9b9f5;--felt-deep:#1b1b42;--lime-light:#34346a;--accent:#6f63d6}
+body[data-game="rikiki"] :is(.board-hero,.table-felt) {background:radial-gradient(ellipse at 75% 0%,#4a4a94,var(--felt-deep) 72%)}
+body[data-game="rikiki"] .board-hero {border-bottom-color:#ff9f80}
+body[data-game="rikiki"] .board-actions .primary:hover {background:#483ea6;border-color:#483ea6}
+body[data-game="rikiki"] .score-footer .primary {border-color:#e07e5e}
+body[data-game="rikiki"] .score-footer .primary:hover:not(:disabled) {background:#ffb79f;border-color:#e07e5e}
+body[data-game="rikiki"] .brand-wordmark strong {color:var(--rikiki)}
+body[data-game="rikiki"] .tricks button.target:not([aria-pressed="true"]) {border-color:var(--rikiki);background:var(--rikiki-tint)}
+body[data-game="rikiki"] .count-options label:has(:checked) {border-color:var(--rikiki)}
+.game-badge {display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;background:var(--whist-tint);color:var(--whist);font:750 12px/1.3 var(--sans);letter-spacing:0;white-space:nowrap}
+.game-badge[data-kind="rikiki"] {background:var(--rikiki-tint);color:var(--rikiki)}
+.board-top .game-badge {align-self:center;background:var(--lime);color:var(--felt-deep)}
+[data-theme="dark"] .board-top .game-badge {color:#1b1b42}
+.profile-title .game-badge {padding:5px 13px;font-size:17px}
+.list-item[data-kind],.home-game[data-kind] {border-left:4px solid var(--whist)}
+.list-item[data-kind="rikiki"],.home-game[data-kind="rikiki"] {border-left-color:var(--rikiki)}
+.list-item .game-badge,.home-card-heading .game-badge,.home-game-heading .game-badge {margin-bottom:5px}
+.hero-launch {display:grid;grid-template-columns:1fr 1fr;gap:9px;width:min(100%,420px)}
+.hero .launch-rikiki {background:#6a68c4;border-color:#6a68c4;color:#fff;box-shadow:0 3px 0 #34346f}
+.hero .launch-rikiki:hover {background:#7c7ad4;border-color:#7c7ad4}
