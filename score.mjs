@@ -218,3 +218,39 @@ export function rikikiPlan(min, max, shape = "updown") {
 export function rikikiPoints(bid, made, rules = rikikiDefaults) {
   return bid === made ? rules.success + rules.trick * made : -rules.miss * Math.abs(bid - made);
 }
+
+// The seats in the order they speak: from the dealer's left round to the dealer.
+export function speakingOrder(game, roundIndex) {
+  const {first} = rolesFor(game, roundIndex);
+  return game.players.map((_, offset) => (first + offset) % game.players.length);
+}
+
+const total = (values, skip) => values.reduce((sum, value, seat) => sum + (seat === skip ? 0 : value ?? 0), 0);
+
+// The number closed to the dealer once everyone else has spoken, or null.
+export function closedBid(game, roundIndex, bids, cards) {
+  const {dealer} = rolesFor(game, roundIndex);
+  if (!game.hook || bids.some((bid, seat) => seat !== dealer && bid === null)) return null;
+  const left = cards - total(bids, dealer);
+  return left >= 0 ? left : null;
+}
+
+// Writes one announcement; the dealer speaks again if theirs has just become the closed one.
+export function placeBid(game, roundIndex, bids, cards, seat, value) {
+  const {dealer} = rolesFor(game, roundIndex);
+  const next = bids.map((bid, index) => index === seat ? value : bid);
+  if (seat !== dealer && next[dealer] !== null && next[dealer] === closedBid(game, roundIndex, next, cards)) next[dealer] = null;
+  return next;
+}
+
+// Tricks always add up to the cards dealt, so every number that is no longer a choice is filled in.
+// `auto` holds the seats filled that way: they follow when another number is corrected.
+export function placeTricks(tricks, auto, cards, seat, value) {
+  const next = tricks.map((made, index) => index === seat ? value : made);
+  // At a table of two, one player's tricks always decide the other's.
+  const free = tricks.length === 2 ? [1 - seat] : next.map((_, index) => index).filter(index => index !== seat && (next[index] === null || auto.includes(index)));
+  const left = cards - next.reduce((sum, made, index) => sum + (free.includes(index) ? 0 : made), 0);
+  const forced = left === 0 ? 0 : free.length === 1 && left > 0 ? left : null;
+  for (const index of free) next[index] = forced;
+  return {tricks:next, auto:forced === null ? [] : free};
+}
