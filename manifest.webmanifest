@@ -1,7 +1,7 @@
 {
-  "name": "Carnet de Whist",
-  "short_name": "Whist",
-  "description": "Le carnet de score de vos parties de whist à quatre ou cinq.",
+  "name": "Whist & Rikiki",
+  "short_name": "Whist & Rikiki",
+  "description": "Le carnet de score de vos parties de whist et de rikiki.",
   "lang": "fr",
   "start_url": "/accueil",
   "scope": "/",
