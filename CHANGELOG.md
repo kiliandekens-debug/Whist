@@ -12,6 +12,12 @@ l’application vient de `package.json`.
 ### Ajouté
 - App iPhone « Whist & Rikiki », à installer avec TestFlight : même carnet, même compte, utilisable hors connexion.
 
+## 1.20.0 — 2026-12-31
+
+### Modifié
+- L’application s’appelle maintenant « Whist & Rikiki ».
+- Nouvelle icône, avec une carte par jeu : le pique vert du Whist et l’étoile bleu nuit du Rikiki.
+
 ## 1.19.0 — 2026-12-31
 
 ### Ajouté

@@ -1,4 +1,4 @@
-# Whist
+# Whist & Rikiki
 ## Vercel
 
 `npm ci` puis `npm run build`. Le build utilise `SUPABASE_URL` et
