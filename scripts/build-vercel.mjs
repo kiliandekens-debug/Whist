@@ -1,4 +1,4 @@
-import {mkdir, readFile, writeFile, copyFile, rm} from "node:fs/promises";
+import {mkdir, readFile, writeFile, copyFile, cp, rm} from "node:fs/promises";
 import {build} from "esbuild";
 import {stamp} from "./version.mjs";
 
@@ -13,6 +13,7 @@ await mkdir(output, {recursive:true});
 for (const name of ["app.mjs","cloud.mjs","score.mjs","players.mjs","style.css","cards.svg","icon.svg","apple-touch-icon.png","sw.js","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable-512.png"]) {
   await copyFile(new URL("../" + name, import.meta.url), new URL(name, output));
 }
+await cp(new URL("../fonts/", import.meta.url), new URL("fonts/", output), {recursive:true});
 let html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 html = html.replace('src="/app.mjs"', 'src="/boot.mjs"');
 const commit = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7);

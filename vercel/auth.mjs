@@ -200,6 +200,7 @@ function adopt(userId) {
   const follow = document.createElement("button");
   follow.type = "button";
   follow.textContent = "Lien de suivi";
+  follow.dataset.account = "follow";
   follow.addEventListener("click", () => {void manageFollowLink();});
   const buttons = document.createElement("span");
   buttons.className = "cloud-buttons";
