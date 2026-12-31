@@ -836,3 +836,7 @@ a.text-action {text-decoration:none}
 .board-top.is-finished {align-items:center}
 .board-top.is-finished .eyebrow {order:3;flex-basis:100%;text-align:left}
 .board-top.is-finished .board-leader {margin-left:auto}
+
+.pass-deal {width:100%;min-height:38px;margin-top:6px;border:1px dashed var(--line);font-size:12px}
+.remove-round {display:flex;margin:0 auto 6px;min-height:36px;padding-block:4px}
+.finish-early {display:flex;margin:4px auto 0;text-decoration:underline;text-underline-offset:4px}

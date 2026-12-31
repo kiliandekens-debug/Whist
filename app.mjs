@@ -1,5 +1,5 @@
 import {createCloudStore, canonical} from "./cloud.mjs";
-import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, rikikiPlan, rikikiPoints} from "./score.mjs";
+import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints} from "./score.mjs";
 import {playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
 
 const app = document.querySelector("#app");
@@ -119,9 +119,12 @@ const cloud = document.body.dataset.storage === "supabase" ? createCloudStore({
   read:() => data,
   write(snapshot, meta) {
     if (snapshot !== data) {
+      // Keep the same objects when nothing changed: an open score window writes into them.
       const next = normalize(snapshot);
-      replaced ||= canonical(next) !== canonical(data);
-      data = next;
+      if (canonical(next) !== canonical(data)) {
+        data = next;
+        replaced = true;
+      }
     }
     persist({...data,_supabase:meta});
   },
@@ -308,8 +311,7 @@ function rikikiOptions() {
   const count = draft.players.length;
   const limit = Math.floor(52 / count);
   // Start from the settings of the last rikiki game, as far as they fit this table.
-  const settings = draft.rikiki ??= {dealer:0, min:1, shape:"updown", success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings, max:Math.floor(51 / count)};
-  if (data.rikikiSettings?.max < settings.max) settings.max = data.rikikiSettings.max;
+  const settings = draft.rikiki ??= {dealer:0, min:1, shape:"updown", success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings, max:Math.min(Math.floor(51 / count), data.rikikiSettings?.max ?? Infinity)};
   settings.max = Math.min(settings.max, limit);
   settings.min = Math.min(settings.min, settings.max);
   if (settings.dealer >= count) settings.dealer = 0;
@@ -396,7 +398,8 @@ function gameView(game, finished) {
   else if (viewer || finished) controls = "";
   else if (!rikikiGame) controls = `<div class="board-actions"><button class="btn primary" data-action="add-score">${icon("plus")} Ajouter un score</button><button class="btn secondary" data-action="finish" ${played ? "" : "disabled"}>Terminer la partie</button></div>`;
   else if (complete) controls = `<div class="board-actions share-actions"><button class="btn primary" data-action="finish">Terminer la partie ${icon("arrow")}</button></div>`;
-  else if (bids) controls = `<div class="board-actions"><button class="btn primary" data-action="rk-tricks">${icon("plus")} Encoder les plis</button><button class="btn secondary" data-action="rk-bids">Modifier les annonces</button></div>`;
+  else if (bids) controls = `<div class="board-actions"><button class="btn primary" data-action="rk-tricks">${icon("plus")} Encoder les plis</button><button class="btn secondary" data-action="rk-bids">Modifier les annonces</button></div>
+    ${played ? '<button class="quiet finish-early" data-action="finish">Terminer la partie sans jouer cette donne</button>' : ""}`;
   else controls = `<div class="board-actions"><button class="btn primary" data-action="rk-bids">${icon("plus")} Encoder les annonces</button><button class="btn secondary" data-action="finish" ${played ? "" : "disabled"}>Terminer la partie</button></div>`;
   return `<section class="board-hero"><div class="wrap"><div class="board-nav">
     ${viewer ? '<span class="live-badge"><i aria-hidden="true"></i>Suivi en direct</span>' : finished ? `${back("history", "Historique")}<button class="board-cancel" type="button" data-action="delete-game">Supprimer la partie</button>` : `${back("home")}<button class="board-cancel" type="button" data-action="cancel-game">Annuler la partie</button>`}
@@ -776,6 +779,8 @@ function roundTable(game) {
   return `<div class="surface score-table-wrap"><table class="score-table" aria-label="Points par donne"><thead><tr><th scope="col">Contrat</th>${game.players.map((name, seat) => `<th scope="col">${avatar(seat)}<span>${escape(name)}</span></th>`).join("")}</tr></thead>
   <tbody>${game.rounds.map((round, index) => {
     const {dead} = rolesFor(game, index);
+    const passed = round.contract === passedDeal;
+    const contract = passed ? {label:"Donne passée"} : byId[round.contract];
     const played = round.entries.map(entry => {
       const name = escape(game.players[entry.seat]);
       if (byId[round.contract].outcomeOnly) {
@@ -784,8 +789,8 @@ function roundTable(game) {
       }
       return round.tricks === null ? name + " (" + entry.tricks + ")" : name;
     }).join(" / ");
-    const result = byId[round.contract].outcomeOnly || round.tricks === null ? played : played + ", " + round.tricks + " pli" + plural(round.tricks);
-    const name = escape(byId[round.contract].label);
+    const result = passed ? "tout le monde passe" : contract.outcomeOnly || round.tricks === null ? played : played + ", " + round.tricks + " pli" + plural(round.tricks);
+    const name = escape(contract.label);
     const editLabel = `Modifier le tour ${index + 1}`;
     const summary = `${name}${round.doubled ? " ×2" : ""}<small>Tour ${index + 1}, ${result}</small>`;
     const first = viewer ? `<div class="score-edit">${summary}</div>`
@@ -921,9 +926,11 @@ function ruleInput(items, fields, sign, label) {
 }
 function ruleRow(contract) {
   const {label, target, bonus, id} = contract;
-  const base = ruleInput([contract], ["win"], "+", label + ", Gagné");
+  // Winning a Duo 13 is always a capot, so its points are set on the capot row.
+  const allTricks = target === 13 && contract.capot != null;
+  const base = allTricks ? "<small>Voir capot</small>" : ruleInput([contract], ["win"], "+", label + ", Gagné");
   const loss = ruleInput([contract], ["loss"], "−", label + ", Perdu");
-  const step = bonus == null ? "" : ruleInput([contract], ["bonus"], "+", label + ", Pli en plus") +
+  const step = bonus == null ? "" : (allTricks ? "" : ruleInput([contract], ["bonus"], "+", label + ", Pli en plus")) +
     ruleInput([contract], ["penalty"], "−", label + ", Pli manquant");
   const goal = target === 0 ? "Pas de pli" : target + " pli" + plural(target);
   return `<tr class="${id === "piccolo" ? "piccolo-row" : ""}"><th scope="row">${label}<small>${goal}</small></th><td>${base}</td><td>${step}</td><td>${loss}</td></tr>`;
@@ -976,9 +983,9 @@ function openScore(index = null) {
   const game = page === "archive" ? viewedGame : data.active;
   const round = index === null ? null : game?.rounds[index];
   if (!game || (index !== null && !round)) return;
-  score = round ? {game, index, mode:byId[round.contract].mode, contract:round.contract, entries:round.entries.map(entry => ({...entry})), tricks:round.tricks, doubled:round.doubled, rules:{...round.rules}}
+  score = round && round.contract !== passedDeal ? {game, index, mode:byId[round.contract].mode, contract:round.contract, entries:round.entries.map(entry => ({...entry})), tricks:round.tricks, doubled:round.doubled, rules:{...round.rules}}
     : {game, index, mode:"duo", contract:null, entries:[], tricks:null, doubled:false, rules:null};
-  if (round && byId[round.contract].outcomeOnly) {
+  if (byId[round?.contract]?.outcomeOnly) {
     score.entries = round.entries.map(entry => ({seat:entry.seat,
       won:declarationWon(byId[round.contract], entry, round.entries.length === 2 ? entry.tricks : round.tricks)}));
     score.tricks = null;
@@ -1037,6 +1044,7 @@ function renderScore() {
       <div class="entry-grid">
       <fieldset><legend>Contrat</legend><div class="mode-tabs">${Object.entries(modes).map(([key, mode]) => `<button aria-pressed="${key === score.mode}" data-action="mode" data-value="${key}"><span aria-hidden="true">${mode.suit}</span>${mode.name}</button>`).join("")}</div>
       <div class="chips" data-mode="${score.mode}">${contracts.filter(item => item.mode === score.mode && (item.id !== "piccolo" || game.piccolo)).map(item => `<button aria-pressed="${item.id === score.contract}" data-action="contract" data-value="${item.id}">${item.label}</button>`).join("")}</div>
+      ${game.rounds[score.index]?.contract === passedDeal ? "" : '<button class="quiet pass-deal" data-action="pass-deal">Tout le monde passe</button>'}
       <p class="suit-order"><span>Ordre des couleurs</span><span class="suit-rank" role="img" aria-label="De la plus forte à la moins forte : cœur, carreau, trèfle, pique">${[["♥","Cœur",true],["♦","Carreau",true],["♣","Trèfle"],["♠","Pique"]].map(([suit, name, red]) => `<b class="${red ? "red-suit" : ""}">${suit}</b> ${name}`).join('<i aria-hidden="true">›</i>')}</span></p></fieldset>
       <fieldset><legend>Qui joue ?</legend><p class="hint player-hint">${playerHint}</p><div class="pick-players">
       ${game.players.map((name, seat) => seat === dead ? "" : `<button ${contract ? "" : "disabled"} aria-label="${escape(name)}" aria-pressed="${score.entries.some(entry => entry.seat === seat)}" data-action="player" data-value="${seat}">${avatar(seat)}<span class="pick-name">${escape(name)}</span></button>`).join("")}</div></fieldset>
@@ -1051,6 +1059,7 @@ function renderScore() {
     </div>
     <div class="score-footer" data-player-count="${game.players.length}">
       ${values ? `<div class="score-preview" aria-label="Aperçu des points">${values.map((value, seat) => `<span class="${seat === dead ? "dead-cell" : color(value)}"><small>${escape(game.players[seat])}</small>${signed(value)}${seat === dead ? "<small>Mort</small>" : ""}</span>`).join("")}</div>` : ""}
+      ${score.index === null || !canRemoveRound(game) ? "" : `<button class="quiet roster-delete remove-round" data-action="remove-round" data-value="${score.index}">Supprimer cette donne</button>`}
       <div class="dialog-actions"><button class="btn secondary" data-action="close">Annuler</button><button class="btn primary" data-action="confirm-score" ${values ? "" : "disabled"}>${icon("check")}${score.index === null ? "Confirmer" : "Enregistrer"}</button></div>
     </div>`);
   if (focusData?.action) {
@@ -1059,6 +1068,25 @@ function renderScore() {
     same?.focus({preventScroll:true});
   }
   dialog.scrollTop = scroll;
+}
+// A finished game keeps at least one deal.
+const canRemoveRound = game => game === data.active || game.rounds.length > 1;
+function deleteRound(index) {
+  const game = page === "archive" ? viewedGame : data.active;
+  if (!game?.rounds[index] || !canRemoveRound(game)) return;
+  const {rounds, plan, pending} = game;
+  const screen = page;
+  removeRound(game, index);
+  save();
+  dialog.close();
+  render();
+  tell("Donne supprimée.", {label:"Annuler", run() {
+    // The notebook may have been replaced since, for example by another device.
+    if (data.active !== game && !data.history.includes(game)) return tell("Cette partie a changé entre-temps.");
+    Object.assign(game, {rounds}, plan && {plan}, pending && {pending});
+    save();
+    if (page === screen) render();
+  }});
 }
 function openRikiki(phase, index = null) {
   const game = page === "archive" ? viewedGame : data.active;
@@ -1093,10 +1121,15 @@ function rikikiPicker(kind, seat, selected, max, target, closed = null) {
   const action = kind === "bids" ? "rk-bid" : "rk-made";
   const who = escape(rikiki.game.players[seat]);
   // A long row of numbers stops being readable past a normal hand; step instead.
-  if (max > 13) return `<div class="stepper">
-    <button aria-label="Un de moins pour ${who}" data-action="${action}" data-step="-1" data-value="${(selected ?? 0) - 1}" data-seat="${seat}" ${selected ? "" : "disabled"}>−</button>
+  if (max > 13) {
+    // Step over the number closed to the dealer.
+    const less = (selected ?? 0) - 1 - Number((selected ?? 0) - 1 === closed);
+    const more = (selected ?? -1) + 1 + Number((selected ?? -1) + 1 === closed);
+    return `<div class="stepper">
+    <button aria-label="Un de moins pour ${who}" data-action="${action}" data-step="-1" data-value="${less}" data-seat="${seat}" ${less < 0 ? "disabled" : ""}>−</button>
     <output>${selected ?? "–"}</output>
-    <button aria-label="Un de plus pour ${who}" data-action="${action}" data-step="1" data-value="${(selected ?? -1) + 1}" data-seat="${seat}" ${selected === max ? "disabled" : ""}>+</button></div>`;
+    <button aria-label="Un de plus pour ${who}" data-action="${action}" data-step="1" data-value="${more}" data-seat="${seat}" ${more > max ? "disabled" : ""}>+</button></div>`;
+  }
   return `<div class="tricks">${Array.from({length:max + 1}, (_, n) => `<button aria-label="${n} pli${plural(n)} pour ${who}${n === closed ? ", interdit au donneur" : ""}" aria-pressed="${n === selected}" class="${n === target ? "target" : ""}${n === closed ? " closed" : ""}" data-action="${action}" data-value="${n}" data-seat="${seat}" ${n === closed ? "disabled" : ""}>${n}</button>`).join("")}</div>`;
 }
 function renderRikiki() {
@@ -1116,7 +1149,8 @@ function renderRikiki() {
   const others = bids.filter((_, seat) => seat !== dealer);
   const closed = game.hook && showBids && filled(others) && cards - sum(others) >= 0 ? cards - sum(others) : null;
   // A number chosen before the others spoke may have become the closed one.
-  if (closed !== null && bids[dealer] === closed) bids[dealer] = null;
+  // With steppers the others only pass through it, so the dealer's number stays and the message explains.
+  if (closed !== null && bids[dealer] === closed && cards <= 13) bids[dealer] = null;
   // With a single card, the closed number leaves the dealer only one thing to say.
   if (closed !== null && cards === 1) bids[dealer] = 1 - closed;
   const warning = closed === null ? "" : ", ne peut pas annoncer " + closed;
@@ -1142,6 +1176,7 @@ function renderRikiki() {
       <p class="rikiki-total">${showBids ? `Annoncés <strong>${sum(bids)}</strong> pour ${cards} carte${plural(cards)}` : ""}${showBids && showTricks ? " · " : ""}${showTricks ? `Plis encodés <strong>${sum(tricks)}</strong> sur ${cards}` : ""}</p>
       ${problems.map(text => `<p class="error" role="alert">${text}</p>`).join("")}
       ${rikiki.values ? `<div class="score-preview" style="grid-template-columns:repeat(${Math.min(count, 4)},minmax(0,1fr))" aria-label="Aperçu des points">${rikiki.values.map((value, seat) => `<span class="${color(value)}"><small>${escape(game.players[seat])}</small>${signed(value)}</span>`).join("")}</div>` : ""}
+      ${rikiki.index === null || !canRemoveRound(game) ? "" : `<button class="quiet roster-delete remove-round" data-action="remove-round" data-value="${rikiki.index}">Supprimer cette donne</button>`}
       <div class="dialog-actions"><button class="btn secondary" data-action="close">Annuler</button><button class="btn primary" data-action="rk-confirm" ${ready ? "" : "disabled"}>${icon("check")}${phase === "edit" ? "Enregistrer" : "Confirmer"}</button></div>
     </div>`);
   if (focusData?.action) {
@@ -1168,6 +1203,8 @@ function recordRikiki() {
   if (!values) return;
   const before = totals(game);
   const round = {cards, bids:[...bids], tricks:[...tricks], values, ...(rikiki.trump ? {trump:rikiki.trump} : {})};
+  const dealer = game.rounds[index]?.dealer;
+  if (dealer != null) round.dealer = dealer;
   if (index === null) {
     game.rounds.push(round);
     delete game.pending;
@@ -1244,13 +1281,16 @@ function celebrateGame() {
   document.body.append(burst);
   setTimeout(() => burst.remove(), 1600);
 }
-function recordScore() {
-  const values = scoreValues();
-  if (!values) return;
+function recordScore(passed = false) {
+  const values = passed ? null : scoreValues();
+  if (!passed && !values) return;
   const {game, index, contract, entries, tricks, doubled} = score;
   const before = totals(game);
   const rules = {...(score.rules ?? game.overrides?.[contract])};
-  const round = {contract, entries, tricks:byId[contract].target === 0 && entries.length === 2 ? null : tricks, doubled, rules, values};
+  const round = passed ? passedRound(game)
+    : {contract, entries, tricks:byId[contract].target === 0 && entries.length === 2 ? null : tricks, doubled, rules, values};
+  const dealer = game.rounds[index]?.dealer;
+  if (dealer != null) round.dealer = dealer;
   if (index === null) game.rounds.push(round);
   else game.rounds[index] = round;
   save();
@@ -1260,10 +1300,10 @@ function recordScore() {
   const button = app.querySelector(index === null ? '[data-action="add-score"]' : '[data-action="edit-score"][data-value="' + index + '"]');
   button?.focus({preventScroll:true});
   if (index === null) button?.scrollIntoView({block:"nearest"});
-  tell(index === null ? "C’est noté !" : "Voilà, c’est corrigé.");
+  tell(index !== null ? "Voilà, c’est corrigé." : passed ? "Donne passée, le donneur change." : "C’est noté !");
 }
-function launchGame() {
-  const playerIds = draftPlayerIds().map((id,index) => id ?? registerPlayer(data.roster,draft.players[index]).id);
+function launchGame(announce = true) {
+  const playerIds = draftPlayerIds().map((id,index) => id ?? registerPlayer(data.roster,draft.players[index],data).id);
   if (draft.type === "rikiki") {
     const {dealer, min, max, shape, success, trick, miss, hook} = draft.rikiki;
     data.active = {type:"rikiki", players:[...draft.players], playerIds, dealer, rounds:[], scoringVersion:2, overrides:{}, piccolo:false,
@@ -1277,7 +1317,7 @@ function launchGame() {
   save();
   if (dialog.open) dialog.close();
   go("board");
-  if (data.active.type === "rikiki") openRikiki("bids");
+  if (announce && data.active.type === "rikiki") openRikiki("bids");
 }
 const undo = (restore, next) => ({label:"Annuler", run() {
   restore();
@@ -1359,10 +1399,15 @@ const actions = {
     app.querySelector('[data-action="swap"][data-value="' + value + '"]')?.focus();
   },
   start() {
-    if (data.active) ask("Remplacer la partie en cours ?", "Cette action efface les donnes de la partie en cours.", "confirm-start", "Remplacer et lancer");
+    if (data.active) ask("Remplacer la partie en cours ?", "Cette action efface les donnes de la partie en cours. Tu pourras annuler juste après.", "confirm-start", "Remplacer et lancer");
     else launchGame();
   },
-  "confirm-start"() { launchGame(); },
+  "confirm-start"() {
+    const before = {active:data.active, last:data.last, lastPlayerIds:data.lastPlayerIds, lastType:data.lastType, rikikiSettings:data.rikikiSettings};
+    // An open window would cover the message, so the first announcements wait for a tap here.
+    launchGame(false);
+    tell("Partie remplacée.", undo(() => { Object.assign(data, before); }, "board"));
+  },
   groups() { go("groups"); },
   players() { go("players"); },
   "view-player"(id) { viewedPlayerId = id; go("profile"); },
@@ -1372,7 +1417,7 @@ const actions = {
   "delete-player"(id) {
     playerToDelete = id;
     const player = data.roster.find(item => item.id === id);
-    ask("Supprimer " + escape(player.nickname) + " ?", "Ce joueur sera retiré du répertoire, des suggestions et des classements. Ses anciennes parties resteront consultables avec leurs scores.", "confirm-delete-player", "Supprimer le joueur");
+    ask("Supprimer " + escape(player.nickname) + " ?", "Ce joueur sera retiré du répertoire, des suggestions et des classements. Ses anciennes parties resteront consultables. Si tu le recrées avec le même pseudo, il retrouvera ses statistiques.", "confirm-delete-player", "Supprimer le joueur");
   },
   "confirm-delete-player"() {
     const before = data.roster;
@@ -1470,6 +1515,8 @@ const actions = {
   },
   double(value) { score.doubled = value === "1"; renderScore(); },
   "confirm-score"() { recordScore(); },
+  "pass-deal"() { recordScore(true); },
+  "remove-round"(value) { deleteRound(Number(value)); },
   "cancel-game"() {
     ask("Annuler la partie ?", "Cette partie et ses scores seront effacés.", "confirm-cancel-game", "Oui, annuler la partie", "Garder la partie");
   },
@@ -1634,6 +1681,14 @@ app.addEventListener("input", event => {
     updateSuggestions(event.target);
   }
 });
+// Keep the rikiki settings as they are typed, so reading the rules or going back does not lose them.
+app.addEventListener("input", event => {
+  const field = event.target;
+  if (field.form?.id !== "rikiki-form" || !draft?.rikiki) return;
+  if (field.type === "checkbox") draft.rikiki[field.name] = field.checked;
+  else if (field.name === "shape") draft.rikiki.shape = field.value;
+  else if (field.value !== "" && field.validity.valid) draft.rikiki[field.name] = Number(field.value);
+});
 app.addEventListener("change", event => {
   if (["history-type", "history-player"].includes(event.target.id)) {
     const id = event.target.id;
@@ -1735,7 +1790,7 @@ document.addEventListener("submit", event => {
         form.querySelector(".error").hidden = false;
         return;
       }
-      if (!id) registerPlayer(data.roster,nickname);
+      if (!id) registerPlayer(data.roster,nickname,data);
       if (id) {
         const relabel = (names,ids) => names.map((name,index) => ids?.[index] === id ? nickname : name);
         if (data.active) data.active.players = relabel(data.active.players,data.active.playerIds);
@@ -1766,7 +1821,7 @@ document.addEventListener("submit", event => {
       }
       const fromDraft = validNames(draft?.players, draft?.type);
       const players = (validNames(draft?.players, draft?.type) ? draft.players : data.last).map(player => player.trim());
-      const playerIds = players.map(player => registerPlayer(data.roster,player).id);
+      const playerIds = players.map(player => registerPlayer(data.roster,player,data).id);
       data.groups.push({name, players, playerIds, type:fromDraft ? draft.type ?? "whist" : data.lastType ?? "whist"});
       save();
       dialog.close();

@@ -1,4 +1,4 @@
-import {byId, declarationWon, rolesFor} from "./score.mjs";
+import {byId, declarationWon, passedDeal, rolesFor} from "./score.mjs";
 
 export function playerKey(name) {
   return name.normalize("NFKC").trim().toLocaleLowerCase("fr-BE");
@@ -20,10 +20,21 @@ export function matchingPlayers(roster, query) {
     .sort((a, b) => a.nickname.localeCompare(b.nickname, "fr-BE"));
 }
 
-export function registerPlayer(roster, nickname) {
+// The identity a player had before leaving the directory, so coming back brings their games along.
+function formerId(state, nickname) {
+  const key = playerKey(nickname);
+  for (const game of [...(state.active ? [state.active] : []), ...state.history]) {
+    const id = game.playerIds?.find((id, seat) => playerKey(game.players[seat]) === key &&
+      !id.startsWith("legacy:") && !state.roster.some(player => player.id === id));
+    if (id) return id;
+  }
+}
+
+// Pass the whole notebook as `state` to give a returning player their former identity.
+export function registerPlayer(roster, nickname, state = null) {
   const existing = findPlayer(roster, nickname);
   if (existing) return existing;
-  const player = {id:crypto.randomUUID(), nickname:nickname.trim(), aliases:[]};
+  const player = {id:(state && formerId(state, nickname)) ?? crypto.randomUUID(), nickname:nickname.trim(), aliases:[]};
   roster.push(player);
   return player;
 }
@@ -64,7 +75,7 @@ export function playerStatistics(state, playerId) {
     if (seat === -1) continue;
     if (game !== state.active) stats.completedGames++;
     game.rounds.forEach((round,index) => {
-      if (rolesFor(game,index).dead === seat) return;
+      if (round.contract === passedDeal || rolesFor(game,index).dead === seat) return;
       stats.roundsPlayed++;
       const entry = round.entries.find(item => item.seat === seat);
       const contract = byId[round.contract];

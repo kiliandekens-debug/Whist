@@ -77,3 +77,34 @@ test("nobody sits out at a five-player rikiki table", () => {
   assert.equal(rolesFor({players:["a","b","c","d","e"], dealer:4, type:"rikiki"}, 1).dead, null);
   assert.deepEqual(rolesFor({players:["a","b","c"], dealer:2, type:"rikiki"}, 0), {dealer:2, dead:null, first:0});
 });
+
+test("removing a round keeps the dealer of the others", async () => {
+  const {removeRound} = await import("../score.mjs");
+  const round = {values:[0, 0, 0, 0, 0]};
+  const game = {players:["a","b","c","d","e"], dealer:3, rounds:[round, round, round, round]};
+  const before = [0, 1, 2, 3, 4].map(index => rolesFor(game, index).dealer);
+  assert.deepEqual(before, [3, 4, 0, 1, 2]);
+  removeRound(game, 1);
+  assert.deepEqual([0, 1, 2, 3].map(index => rolesFor(game, index).dealer), [3, 0, 1, 2]);
+  // Taking out the last round hands the deal back to the same player.
+  removeRound(game, 2);
+  assert.equal(rolesFor(game, 2).dealer, 1);
+  assert.equal(rolesFor(game, 3).dealer, 2);
+});
+
+test("removing a rikiki deal replays the last one and drops an earlier one from the plan", async () => {
+  const {removeRound} = await import("../score.mjs");
+  const game = () => ({type:"rikiki", players:["a","b","c"], dealer:0, plan:[1, 2, 3, 2, 1],
+    rounds:[1, 2, 3].map(cards => ({cards})), pending:{bids:[0, 0, 0]}});
+  const last = game();
+  removeRound(last, 2);
+  assert.equal(last.plan[last.rounds.length], 3);
+  assert.equal(rolesFor(last, 2).dealer, 2);
+  assert.equal(last.pending, undefined);
+  const early = game();
+  removeRound(early, 0);
+  assert.deepEqual(early.plan, [2, 3, 2, 1]);
+  assert.equal(early.plan[early.rounds.length], 2);
+  assert.equal(rolesFor(early, 2).dealer, 0);
+  assert.ok(early.pending);
+});

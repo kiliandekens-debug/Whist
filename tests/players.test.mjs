@@ -73,3 +73,21 @@ test("a player's summary keeps whist and rikiki apart", async () => {
   assert.equal(summary.rikiki.exact, 1);
   assert.equal(summary.rikiki.recent[0].rank, 2);
 });
+
+test("a player who comes back finds their former identity", () => {
+  const game = {players:["Ann","Bob"], playerIds:["id-ann","legacy:bob"], rounds:[]};
+  const state = {active:null, history:[game], roster:[]};
+  assert.equal(registerPlayer(state.roster, "ann", state).id, "id-ann");
+  assert.notEqual(registerPlayer(state.roster, "Bob", state).id, "legacy:bob");
+  // Someone still in the directory under another name keeps their identity.
+  const taken = {...state, roster:[{id:"id-ann", nickname:"Anna", aliases:[]}]};
+  assert.notEqual(registerPlayer(taken.roster, "Ann", taken).id, "id-ann");
+});
+
+test("a passed deal does not count as a round played", async () => {
+  const {passedRound} = await import("../score.mjs");
+  const game = {players:["a","b","c","d"], playerIds:["a","b","c","d"], dealer:0};
+  game.rounds = [passedRound(game)];
+  assert.deepEqual(game.rounds[0].values, [0, 0, 0, 0]);
+  assert.equal(playerStatistics({history:[game], active:null}, "a").roundsPlayed, 0);
+});
