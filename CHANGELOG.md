@@ -7,6 +7,11 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.14.0 — 2026-12-31
+
+### Ajouté
+- Classements : « Télécharger l’image » enregistre ou partage le classement affiché, aux couleurs du Whist ou du Rikiki.
+
 ## 1.13.0 — 2026-12-31
 
 ### Ajouté

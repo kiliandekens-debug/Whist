@@ -583,8 +583,10 @@ body:has(dialog[open]) {overflow:hidden}
 .stats-filters select {width:100%;min-width:0;background:var(--surface);font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:8px;min-height:46px;padding:9px}
 .stats-table {min-width:510px}
 .stats-table td {white-space:nowrap}
+.ranking-actions {justify-content:flex-end}
 @media(max-width:650px) {
   .stats-filters {grid-template-columns:1fr}
+  .ranking-actions .btn {flex:1}
   .stats-table {min-width:0}
   .stats-table th:first-child {overflow-wrap:anywhere}
   .player-metrics {gap:6px}
