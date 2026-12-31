@@ -75,7 +75,8 @@ export function playerStatistics(state, playerId) {
     if (seat === -1) continue;
     if (game !== state.active) stats.completedGames++;
     game.rounds.forEach((round,index) => {
-      if (round.contract === passedDeal || rolesFor(game,index).dead === seat) return;
+      const {dead,seats} = rolesFor(game,index);
+      if (round.contract === passedDeal || dead === seat || !seats.includes(seat)) return;
       stats.roundsPlayed++;
       const entry = round.entries.find(item => item.seat === seat);
       const contract = byId[round.contract];

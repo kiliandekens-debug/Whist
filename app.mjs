@@ -1,5 +1,5 @@
 import {createCloudStore, canonical} from "./cloud.mjs";
-import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints, speakingOrder, closedBid, placeBid, placeTricks} from "./score.mjs";
+import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints, speakingOrder, closedBid, placeBid, placeTricks, changeChair} from "./score.mjs";
 import {playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
 
 const app = document.querySelector("#app");
@@ -70,6 +70,7 @@ const icons = {
   users:'<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-16a3 3 0 0 1 0 6m4 10v-2a5 5 0 0 0-3-4"/>',
   dealer:'<rect x="5" y="7" width="12" height="14" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v11M11 11l2 3-2 3-2-3Z"/>',
   pause:'<path d="M9 5v14M15 5v14"/>',
+  out:'<path d="M10 4H5v16h5M10 12h10m-4-4 4 4-4 4"/>',
   first:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
   swap:'<path d="M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4"/>',
   check:'<path d="m5 12 4 4L19 6"/>',
@@ -112,6 +113,8 @@ const ranksFor = scores => scores.map(points => 1 + scores.filter(other => other
 const ordinal = rank => `${rank}<sup>${rank === 1 ? "er" : "e"}</sup>`;
 // The seats from first to last; players level on points keep their order at the table.
 const standing = sums => sums.map((_, seat) => seat).sort((a, b) => sums[b] - sums[a] || a - b);
+// Who is still at the table, in order; players who left stay in the scores.
+const present = game => rolesFor(game, game.rounds.length).seats;
 const plural = n => n > 1 ? "s" : "";
 const formatDate = value => new Intl.DateTimeFormat("fr-BE", {dateStyle:"medium", timeStyle:"short"}).format(new Date(value));
 const empty = (name, title, copy) => `<div class="empty">${shape(name)}<strong>${title}</strong><p>${copy}</p></div>`;
@@ -276,7 +279,7 @@ function home() {
       body = `<p class="field-note">${note}</p>
         <ol class="home-scores${game.players.length > 5 ? " is-long" : ""}" role="list" aria-label="Scores de la partie">${standing(sums).map(seat => `<li class="${game.rounds.length && ranks[seat] === 1 ? "is-first" : ""}">${avatar(seat)}<span>${escape(game.players[seat])}</span><strong>${signed(sums[seat])}</strong></li>`).join("")}</ol>
         <div class="field-actions"><button class="btn primary" data-action="resume">Continuer</button><button class="btn on-field" data-action="new" data-value="${kind}">Nouvelle</button></div>`;
-    } else if (last) body = `<div class="last-table"><span class="stack">${last.players.map((_, seat) => avatar(seat)).join("")}</span><p class="field-note">${last.players.map(escape).join(", ")}</p></div>
+    } else if (last) body = `<div class="last-table"><span class="stack">${present(last).map((_, chair) => avatar(chair)).join("")}</span><p class="field-note">${present(last).map(seat => escape(last.players[seat])).join(", ")}</p></div>
         <div class="field-actions"><button class="btn primary" data-action="replay" data-value="${kind}">Rejouer ensemble</button><button class="btn on-field" data-action="new" data-value="${kind}">Autre table</button></div>`;
     return `<section class="field home-panel${game && index === 0 ? " is-playing" : ""}" data-kind="${kind}">${gameArt(kind)}<div class="wrap">${bar}<div class="home-body"><${name}>${gameNames[kind]}</${name}>${body}</div></div></section>`;
   };
@@ -367,7 +370,7 @@ function archive() {return gameView(viewedGame, true);}
 function liveNote(game, seat, roles) {
   const chip = text => `<span class="live-note is-set">${text}</span>`;
   const now = pad?.game === game && pad.index === null ? pad : null;
-  if (kindOf(game) === "whist") return seat === roles?.dead ? '<span class="live-note">mort</span>' : now?.entries.some(entry => entry.seat === seat) ? chip("prend") : '<span class="live-note"></span>';
+  if (kindOf(game) === "whist") return seat === roles?.dead ? '<span class="live-note">mort</span>' : roles && !roles.seats.includes(seat) ? '<span class="live-note">parti</span>' : now?.entries.some(entry => entry.seat === seat) ? chip("prend") : '<span class="live-note"></span>';
   const bid = (now?.bids ?? game.pending?.bids)?.[seat];
   const made = now?.tricks[seat];
   return bid == null ? '<span class="live-note"></span>' : chip(made == null ? (game.players.length > 5 ? "" : "dit ") + bid : made + "/" + bid);
@@ -802,11 +805,12 @@ function dealList(game) {
   const order = standing(totals(game));
   const editing = pad?.game === game ? pad.index : null;
   return `<ol class="deals" role="list" reversed>${game.rounds.map((round, index) => {
-    const {dead} = rolesFor(game, index);
+    const {dead, seats} = rolesFor(game, index);
     const {title, note, detail} = rikikiGame ? describeDeal(round, index, game.players.length > 5) : describeRound(game, round, index);
-    const said = round.values.map((value, seat) => `${game.players[seat]} ${signed(value)}`).join(", ");
+    const said = seats.map(seat => `${game.players[seat]} ${signed(round.values[seat])}`).join(", ");
     const value = seat => {
       if (!rikikiGame && seat === dead) return '<span class="is-dead"><small>mort</small></span>';
+      if (!seats.includes(seat)) return '<span class="is-dead"><small aria-label="absent">·</small></span>';
       const taker = !rikikiGame && round.entries.some(entry => entry.seat === seat);
       return `<span class="${color(round.values[seat])}${taker ? " is-taker" : ""}"><b>${signed(round.values[seat])}</b>${rikikiGame ? `<small>${round.tricks[seat]}/${round.bids[seat]}</small>` : ""}</span>`;
     };
@@ -1219,9 +1223,9 @@ const contractRows = {1:[["solo6", "solo7", "solo8"], ["ab9", "ab10", "ab11"], [
   2:[["duo8", "duo9", "duo10"], ["duo11", "duo12", "duo13"], ["trou", "small"], ["large", "largetrou"]]};
 function whistPad(titleId) {
   const {game, at, entries, tricks} = pad;
-  const {dead, first} = rolesFor(game, at);
+  const {dead, first, seats:table} = rolesFor(game, at);
   const contract = byId[pad.contract];
-  const seats = game.players.map((_, offset) => (first + offset) % game.players.length).filter(seat => seat !== dead);
+  const seats = table.map((_, offset) => table[(table.indexOf(first) + offset) % table.length]).filter(seat => seat !== dead);
   const names = entries.map(entry => escape(game.players[entry.seat]));
   const who = names.join(" et ");
   if (!contract) {
@@ -1295,7 +1299,7 @@ const canRemoveRound = game => game === data.active || game.rounds.length > 1;
 function deleteRound(index) {
   const game = page === "archive" ? viewedGame : data.active;
   if (!game?.rounds[index] || !canRemoveRound(game)) return;
-  const {rounds, plan, pending} = game;
+  const {rounds, plan, pending, lineups} = game;
   const screen = page;
   removeRound(game, index);
   save();
@@ -1305,7 +1309,7 @@ function deleteRound(index) {
   tell("Donne supprimée.", {label:"Annuler", run() {
     // The notebook may have been replaced since, for example by another device.
     if (data.active !== game && !data.history.includes(game)) return tell("Cette partie a changé entre-temps.");
-    Object.assign(game, {rounds}, plan && {plan}, pending && {pending});
+    Object.assign(game, {rounds, lineups}, plan && {plan}, pending && {pending});
     pad = null;
     save();
     if (page === screen) render();
@@ -1323,11 +1327,71 @@ function leave(seat) {
   draft.playerIds.splice(seat, 1);
   if (draft.dealer > seat || draft.dealer >= draft.players.length) draft.dealer = Math.max(0, draft.dealer - 1);
 }
+// At a five-player whist table, whoever sits out can leave or give up their chair before the next deal.
+function chairCandidates(query = "") {
+  const game = data.active;
+  const ids = rolesFor(game, game.rounds.length).seats.map(seat => game.playerIds[seat]);
+  const free = (query.trim() ? matchingPlayers(data.roster, query) : [...data.roster].sort((a, b) => a.nickname.localeCompare(b.nickname, "fr-BE")))
+    .filter(player => !ids.includes(player.id));
+  return free.slice(0, 8).map(player => `<button class="pill" type="button" data-action="chair-player" data-value="${escape(player.id)}">${escape(player.nickname)}</button>`).join("");
+}
+function openChair() {
+  const game = data.active;
+  const {dead, vacant} = rolesFor(game, game.rounds.length);
+  if (dead === null && !vacant) return;
+  const name = dead === null ? "" : escape(game.players[dead]);
+  showDialog(`${dialogHead(name ? name + " fait le mort" : "Cinquième joueur", name ? "Ses points restent dans la partie." : "Il prend la chaise libre dès la prochaine donne.")}<form id="chair-form">
+    <div class="dialog-main">${name ? `<button class="btn secondary" type="button" data-action="chair-leave">${icon("out")}${name} part, on continue à 4</button>` : ""}
+    <label>${name ? "Ou quelqu’un prend sa place" : "Qui arrive ?"}<input name="nickname" required maxlength="24" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Pseudo du joueur"></label>
+    <div class="pills" id="chair-candidates">${chairCandidates()}</div>
+    <p class="hint">Un nouveau joueur commence à 0. Quelqu’un qui revient retrouve ses points.</p>
+    <p class="error" role="alert" hidden>Ce joueur est déjà à table.</p></div>
+    <div class="dialog-actions"><button type="button" class="btn secondary" data-action="close">Annuler</button><button type="submit" class="btn primary">${name ? "Remplacer" : "Ajouter"}</button></div></form>`);
+}
+function takeChair(nickname = null) {
+  const game = data.active;
+  const {dead, seats, vacant} = rolesFor(game, game.rounds.length);
+  if (dead === null && !vacant) return dialog.close();
+  if (nickname !== null) {
+    const known = findPlayer(data.roster, nickname);
+    if (!nickname || seats.some(seat => game.playerIds[seat] === known?.id || playerKey(game.players[seat]) === playerKey(nickname))) {
+      dialog.querySelector(".error").hidden = false;
+      return;
+    }
+  }
+  const {players, playerIds, dealer, rounds, lineups} = game;
+  const roster = [...data.roster];
+  const joining = nickname === null ? null : registerPlayer(data.roster, nickname, data);
+  changeChair(game, dead, joining);
+  // The deal being written down starts over with the new table.
+  pad = parked = null;
+  save();
+  dialog.close();
+  render();
+  const left = dead === null ? "" : game.players[dead];
+  tell(!joining ? `${left} quitte la partie, vous continuez à 4.` : left ? `${joining.nickname} remplace ${left}.` : `${joining.nickname} rejoint la partie.`, {label:"Annuler", run() {
+    if (data.active !== game) return tell("Cette partie a changé entre-temps.");
+    Object.assign(game, {players, playerIds, dealer, rounds, lineups});
+    data.roster = roster;
+    pad = parked = null;
+    save();
+    if (page === "board") render();
+  }});
+}
+dialog.addEventListener("input", event => {
+  if (event.target.form?.id !== "chair-form") return;
+  dialog.querySelector(".error").hidden = true;
+  dialog.querySelector("#chair-candidates").innerHTML = chairCandidates(event.target.value);
+});
 function replay(game) {
   if (!game) return;
-  draft = makeDraft(game.players, game.playerIds);
+  const seats = present(game);
+  draft = makeDraft(seats.map(seat => game.players[seat]), seats.map(seat => game.playerIds[seat]));
   draft.type = kindOf(game);
-  draft.dealer = ((game.settings?.dealer ?? game.dealer ?? 0) + 1) % game.players.length;
+  // The next player still at the table deals first.
+  let dealer = game.settings?.dealer ?? game.dealer ?? 0;
+  do dealer = (dealer + 1) % game.players.length; while (!seats.includes(dealer));
+  draft.dealer = seats.indexOf(dealer);
   if (game.settings) draft.rikiki = {...game.settings};
   actions.start();
 }
@@ -1495,13 +1559,19 @@ const actions = {
   "game-menu"() {
     const finished = page === "archive";
     // The follow link belongs to the signed-in account; its button lives with the account controls.
+    const roles = finished || data.active.type === "rikiki" ? null : rolesFor(data.active, data.active.rounds.length);
     openMenu("Options", finished ? [["delete-game", "Supprimer la partie", true]] : [
+      roles && roles.dead !== null && ["chair", escape(data.active.players[roles.dead]) + " fait le mort : départ ou remplacement"],
+      roles?.vacant && ["chair", "Ajouter un cinquième joueur"],
       followButton() && ["follow-link", "Lien de suivi en direct"],
       data.active.type === "rikiki" ? null : ["rules", "Barème"], ["help", "Comment jouer"],
       data.active.rounds.length && ["finish", data.active.pending ? "Terminer sans jouer cette donne" : "Terminer la partie"],
       ["cancel-game", "Annuler la partie", true]]);
   },
   "player-menu"() { openMenu("Options", [["edit-player", "Modifier le pseudo"], ["delete-player", "Supprimer le joueur", true]]); },
+  chair() { openChair(); },
+  "chair-leave"() { takeChair(); },
+  "chair-player"(id) { takeChair(data.roster.find(player => player.id === id).nickname); },
   "follow-link"() { followButton()?.click(); },
   rules() { if (dialog.open) dialog.close(); if (page !== "rules") fromRules = page; go("rules"); },
   help() { if (dialog.open) dialog.close(); if (page !== "help") fromHelp = page; go("help"); },
@@ -1808,6 +1878,11 @@ document.addEventListener("submit", event => {
       }
       go("players");
       tell(id ? "Pseudo mis à jour." : "Joueur enregistré.");
+      break;
+    }
+    case "chair-form": {
+      event.preventDefault();
+      takeChair(fields.get("nickname").trim());
       break;
     }
     case "group-form": {

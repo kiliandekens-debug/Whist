@@ -41,16 +41,67 @@ export function declarationWon(contract, entry, tricks) {
   return contract.target === 0 || contract.exact ? tricks === contract.target : tricks >= contract.target;
 }
 
-export function rolesFor({players, dealer: openingDealer, type, rounds = []}, roundIndex = 0) {
-  const count = players.length;
+// Who sits on each chair for a deal. Players keep their number for the whole game, even after leaving:
+// `lineups` says from which deal the chairs changed, and an empty chair holds null.
+function chairsAt({players, lineups = []}, roundIndex) {
+  return lineups.findLast(lineup => lineup.from <= roundIndex)?.chairs ?? players.map((_, seat) => seat);
+}
+
+export function rolesFor(game, roundIndex = 0) {
+  const {dealer:openingDealer, type, rounds = []} = game;
   // The deal passes to the left each round. A round keeps its own dealer once an earlier one was removed.
   let known = Math.min(roundIndex, rounds.length - 1);
   while (known >= 0 && rounds[known].dealer == null) known--;
-  const dealer = ((known < 0 ? openingDealer : rounds[known].dealer) + roundIndex - Math.max(known, 0)) % count;
+  let chairs = chairsAt(game, Math.max(known, 0));
+  const taken = start => {
+    let chair = start % chairs.length;
+    while (chairs[chair] === null) chair = (chair + 1) % chairs.length;
+    return chair;
+  };
+  let chair = taken(known < 0 ? openingDealer : Math.max(0, chairs.indexOf(rounds[known].dealer)));
+  for (let at = Math.max(known, 0) + 1; at <= roundIndex; at++) {
+    chairs = chairsAt(game, at);
+    chair = taken(chair + 1);
+  }
+  const seats = chairs.filter(seat => seat !== null);
+  const after = seat => seats[(seats.indexOf(seat) + 1) % seats.length];
+  const dealer = chairs[chair];
   // Only whist sits a fifth player out; everyone plays every round of rikiki.
-  const dead = type !== "rikiki" && count === 5 ? (dealer + 1) % count : null;
-  const first = ((dead ?? dealer) + 1) % count;
-  return {dealer, dead, first};
+  const dead = type !== "rikiki" && seats.length === 5 ? after(dealer) : null;
+  return {dealer, dead, first:after(dead ?? dealer), seats, vacant:chairs.includes(null)};
+}
+
+// From the next deal on, `joining` ({id, nickname}) takes the chair of `leaving`; without one the chair stays empty.
+// Leave out `leaving` to fill the empty chair. The points of whoever leaves stay in the game.
+export function changeChair(game, leaving, joining = null) {
+  const from = game.rounds.length;
+  // The first change also writes down who started: the player list may grow afterwards.
+  const lineups = game.lineups ?? [{from:0, chairs:chairsAt(game, 0)}];
+  const chairs = [...chairsAt(game, from)];
+  const chair = chairs.indexOf(leaving);
+  if (chair === -1) return;
+  const {dealer} = rolesFor(game, from);
+  chairs[chair] = null;
+  if (joining) {
+    let seat = game.playerIds.indexOf(joining.id);
+    if (seat === -1) {
+      seat = game.players.length;
+      game.players = [...game.players, joining.nickname];
+      game.playerIds = [...game.playerIds, joining.id];
+      game.rounds = game.rounds.map(round => ({...round, values:[...round.values, 0]}));
+    }
+    chairs[chair] = seat;
+  }
+  if (!from) {
+    // Nothing played yet: the table simply starts with other players.
+    const seats = chairs.filter(seat => seat !== null);
+    game.players = seats.map(seat => game.players[seat]);
+    game.playerIds = seats.map(seat => game.playerIds[seat]);
+    game.dealer = seats.indexOf(dealer);
+    delete game.lineups;
+    return;
+  }
+  game.lineups = [...lineups.filter(lineup => lineup.from < from), {from, chairs}];
 }
 
 // Everyone passed: nobody scores, but the deal moves on.
@@ -63,6 +114,11 @@ export function removeRound(game, index) {
   const rounds = game.rounds.map((round, at) => at > index ? {...round, dealer:rolesFor(game, at).dealer} : round);
   rounds.splice(index, 1);
   game.rounds = rounds;
+  // Later changes of players move up with their deal; two landing on the same one leave only the latest.
+  if (game.lineups) {
+    const moved = game.lineups.map(lineup => lineup.from > index ? {...lineup, from:lineup.from - 1} : lineup);
+    game.lineups = moved.filter((lineup, at) => lineup.from !== moved[at + 1]?.from);
+  }
   if (!game.plan) return;
   // The last rikiki deal is played again; an earlier one leaves the plan with its number of cards.
   if (last) delete game.pending;
@@ -70,12 +126,12 @@ export function removeRound(game, index) {
 }
 
 export function calculateRound(game, roundIndex, contract, entries, tricks, doubled, overrides) {
-  const {dead} = rolesFor(game, roundIndex);
-  const active = game.players.map((_, seat) => seat).filter(seat => seat !== dead);
+  const {dead, seats:present} = rolesFor(game, roundIndex);
+  const active = present.filter(seat => seat !== dead);
   const declarations = entries.map(entry => ({...entry, seat:active.indexOf(entry.seat)}));
   if (declarations.some(entry => entry.seat === -1)) return null;
   const scores = calculate(contract, declarations, tricks, doubled, overrides, game.scoringVersion);
-  return game.players.map((_, seat) => seat === dead ? 0 : scores[active.indexOf(seat)]);
+  return game.players.map((_, seat) => active.includes(seat) ? scores[active.indexOf(seat)] : 0);
 }
 
 // Keep the first barème available for games started before the update.
