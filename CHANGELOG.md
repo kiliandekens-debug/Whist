@@ -7,6 +7,12 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.17.0 — 2026-12-31
+
+### Ajouté
+- Whist à cinq : depuis « … », le mort peut quitter la partie, qui continue à quatre, ou laisser sa place à un autre joueur. Ses points restent dans la partie.
+- Whist : après un départ, un cinquième joueur peut prendre la chaise libre.
+
 ## 1.15.1 — 2026-12-31
 
 ### Modifié
