@@ -7,6 +7,11 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.16.0 — 2026-12-31
+
+### Ajouté
+- App iPhone du carnet, à installer avec TestFlight : même carnet, même compte, utilisable hors connexion.
+
 ## 1.15.0 — 2026-12-31
 
 ### Modifié

@@ -1,0 +1,43 @@
+name: App iPhone
+
+# Proves that the iPhone app builds and opens. Sending it to TestFlight is a separate, manual workflow.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm ci
+        working-directory: ios-app
+      - run: npm run prepare-app
+        working-directory: ios-app
+      - name: Build for the simulator
+        working-directory: ios-app
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Build for a real iPhone, unsigned
+        working-directory: ios-app
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Whist.xcarchive -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO -quiet archive
+      - name: Open it and take pictures
+        working-directory: ios-app
+        run: bash check-simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-iphone
+          path: ios-app/build/shots/

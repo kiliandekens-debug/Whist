@@ -1,6 +1,16 @@
+// The iPhone app calls from its own address. Every request still needs the owner's session.
+const appOrigin = "capacitor://localhost";
+
 export default {
   async fetch(request) {
-    const headers = {"Cache-Control":"no-store","Content-Type":"application/json"};
+    const headers = {"Cache-Control":"no-store","Content-Type":"application/json","Vary":"Origin"};
+    if (request.headers.get("Origin") === appOrigin) {
+      headers["Access-Control-Allow-Origin"] = appOrigin;
+      if (request.method === "OPTIONS") {
+        return new Response(null,{status:204,headers:{...headers,
+          "Access-Control-Allow-Methods":"GET, PUT","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"86400"}});
+      }
+    }
     if (!["GET","PUT"].includes(request.method)) return Response.json({error:"method"},{status:405,headers});
     const authorization = request.headers.get("Authorization");
     if (!authorization?.startsWith("Bearer ")) return Response.json({error:"unauthorized"},{status:401,headers});

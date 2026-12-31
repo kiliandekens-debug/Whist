@@ -1,4 +1,5 @@
-const endpoint = "/api/whist-state";
+// The iPhone app carries its own copy of the pages, so it names the site that answers.
+const endpoint = (globalThis.whistNative?.origin ?? "") + "/api/whist-state";
 // Longer than the server-side proxy timeout, so a slow write is never abandoned midway.
 const timeout = 15000;
 
