@@ -8,6 +8,8 @@
 	<string>upload</string>
 	<key>signingStyle</key>
 	<string>automatic</string>
+	<key>teamID</key>
+	<string>T7D7MR9M6Y</string>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
 </dict>

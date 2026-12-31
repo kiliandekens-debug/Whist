@@ -17,14 +17,13 @@ jobs:
     env:
       KEY_ID: ${{ secrets.APPLE_KEY_ID }}
       ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
-      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
-      - name: Check that the four secrets exist
+      - name: Check that the three secrets exist
         env:
           PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
         run: |
           missing=0
-          for name in KEY_ID ISSUER_ID TEAM_ID PRIVATE_KEY; do
+          for name in KEY_ID ISSUER_ID PRIVATE_KEY; do
             if [ -z "${!name}" ]; then echo "::error::Le secret APPLE_$name manque dans GitHub."; missing=1; fi
           done
           exit $missing
@@ -54,7 +53,6 @@ jobs:
           key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s\n' "$PRIVATE_KEY" > "$key")
-          plutil -insert teamID -string "$TEAM_ID" ExportOptions.plist
           # Apple creates and keeps the signing certificate itself, which needs a key with the Admin role.
           xcodebuild -exportArchive -archivePath build/Whist.xcarchive \
             -exportOptionsPlist ExportOptions.plist -exportPath build/export \
