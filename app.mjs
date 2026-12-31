@@ -79,6 +79,7 @@ const icons = {
   swap:'<path d="M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4"/>',
   check:'<path d="m5 12 4 4L19 6"/>',
   share:'<path d="M12 15V4m-4 4 4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+  download:'<path d="M12 4v11m-4-4 4 4 4-4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
   pencil:'<path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
 };
 const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
@@ -571,23 +572,14 @@ const shareLooks = {
   whist:{title:"♠  Whist", felt:["#2f5d47", "#17322a"], edge:"#d6e2a540", soft:"#ecdfc5", accent:"#f6ca69", deep:"#1b392d"},
   rikiki:{title:"★  Rikiki", felt:["#4a4a94", "#1f1f4b"], edge:"#c3c4ff45", soft:"#dcdcf2", accent:"#ff9f80", deep:"#26265a"},
 };
-function shareImage(game) {
-  const look = shareLooks[kindOf(game)];
-  const sums = totals(game);
-  const ranks = ranksFor(sums);
-  const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
-  const winners = rows.filter(row => ranks[row.seat] === 1);
-  const count = game.rounds.length;
-  const feat = bestRound(game);
-  const width = 1080;
-  const listTop = 640;
-  const listHeight = 44 + rows.length * 122;
-  const chartTop = listTop + listHeight + 32;
-  const chartHeight = count > 1 ? 400 : 0;
-  const featTop = chartTop + (chartHeight ? chartHeight + 32 : 0);
+const shareWidth = 1080;
+// The table every shared picture is laid on, with its title, its fanned cards and the tools to draw the rest.
+function shareCanvas(kind, height, caption) {
+  const look = shareLooks[kind];
+  const width = shareWidth;
   const canvas = document.createElement("canvas");
   canvas.width = width;
-  canvas.height = featTop + (feat ? 190 : 40);
+  canvas.height = height;
   const pen = canvas.getContext("2d");
   const font = (size, weight = 700, family = "system-ui, -apple-system, sans-serif") => { pen.font = weight + " " + size + "px " + family; };
   const display = 'ui-rounded, "Avenir Next", system-ui, -apple-system, sans-serif';
@@ -629,7 +621,7 @@ function shareImage(game) {
   pen.fillStyle = look.soft;
   font(32, 500);
   pen.textAlign = "right";
-  pen.fillText(formatDate(game.finished), width - 84, 122);
+  pen.fillText(caption, width - 84, 122);
   pen.textAlign = "left";
 
   // Fanned cards, as on the home screen.
@@ -655,7 +647,7 @@ function shareImage(game) {
     pen.fillText(rank === "A" ? suit : rank, 0, 52);
     pen.restore();
   };
-  if (kindOf(game) === "rikiki") {
+  if (kind === "rikiki") {
     // Rikiki is about hitting your announcement: three small cards numbered like bids.
     card(838, 398, -17, "#ff9f80", "#26265a", "★", "0");
     card(878, 374, -3, "#dcdcf2", "#3d3d82", "★", "1");
@@ -664,6 +656,51 @@ function shareImage(game) {
     card(822, 372, -13, "#eda58d", "#8f2f27", "♥");
     card(900, 396, 9, "#fff6dc", "#28533f", "♣");
   }
+
+  const medals = [[look.accent, look.deep], ["#dfe3dc", "#23332b"], ["#ecc9a9", "#5a3018"]];
+  const medal = (rank, middle) => {
+    const [fill, ink] = medals[rank - 1] ?? ["#fffaf1", "#5d5f50"];
+    pen.fillStyle = fill;
+    pen.beginPath();
+    pen.arc(140, middle, 40, 0, Math.PI * 2);
+    pen.fill();
+    if (rank > 3) {
+      pen.strokeStyle = "#ded1b9";
+      pen.lineWidth = 3;
+      pen.stroke();
+    }
+    pen.fillStyle = ink;
+    pen.textAlign = "center";
+    font(42, 800, display);
+    pen.fillText(rank, 140, middle + 15);
+    pen.textAlign = "left";
+  };
+  const separator = y => {
+    pen.strokeStyle = "#ded1b9";
+    pen.lineWidth = 2;
+    pen.beginPath();
+    pen.moveTo(96, y);
+    pen.lineTo(width - 96, y);
+    pen.stroke();
+  };
+  const toFile = name => new Promise(resolve => canvas.toBlob(blob => resolve(blob && new File([blob], name, {type:"image/png"})), "image/png"));
+  return {pen, font, fit, panel, medal, separator, display, toFile};
+}
+function shareImage(game) {
+  const look = shareLooks[kindOf(game)];
+  const sums = totals(game);
+  const ranks = ranksFor(sums);
+  const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
+  const winners = rows.filter(row => ranks[row.seat] === 1);
+  const count = game.rounds.length;
+  const feat = bestRound(game);
+  const width = shareWidth;
+  const listTop = 640;
+  const listHeight = 44 + rows.length * 122;
+  const chartTop = listTop + listHeight + 32;
+  const chartHeight = count > 1 ? 400 : 0;
+  const featTop = chartTop + (chartHeight ? chartHeight + 32 : 0);
+  const {pen, font, fit, panel, medal, separator, display, toFile} = shareCanvas(kindOf(game), featTop + (feat ? 190 : 40), formatDate(game.finished));
 
   pen.fillStyle = look.soft;
   font(30, 700);
@@ -685,31 +722,10 @@ function shareImage(game) {
 
   // Final ranking.
   panel(listTop, listHeight);
-  const medals = [[look.accent, look.deep], ["#dfe3dc", "#23332b"], ["#ecc9a9", "#5a3018"]];
   rows.forEach(({points, seat}, index) => {
     const middle = listTop + 22 + index * 122 + 61;
-    if (index) {
-      pen.strokeStyle = "#ded1b9";
-      pen.lineWidth = 2;
-      pen.beginPath();
-      pen.moveTo(96, middle - 61);
-      pen.lineTo(width - 96, middle - 61);
-      pen.stroke();
-    }
-    const [fill, ink] = medals[ranks[seat] - 1] ?? ["#fffaf1", "#5d5f50"];
-    pen.fillStyle = fill;
-    pen.beginPath();
-    pen.arc(140, middle, 40, 0, Math.PI * 2);
-    pen.fill();
-    if (ranks[seat] > 3) {
-      pen.strokeStyle = "#ded1b9";
-      pen.lineWidth = 3;
-      pen.stroke();
-    }
-    pen.fillStyle = ink;
-    pen.textAlign = "center";
-    font(42, 800, display);
-    pen.fillText(ranks[seat], 140, middle + 15);
+    if (index) separator(middle - 61);
+    medal(ranks[seat], middle);
     pen.fillStyle = chartColors[seat];
     pen.beginPath();
     pen.roundRect(206, middle - 24, 12, 48, 6);
@@ -778,7 +794,7 @@ function shareImage(game) {
     font(44, 750, display);
     pen.fillText(fit(game.players[feat.seat] + " · " + (feat.contract ?? "Contrat") + " · " + signed(feat.points), width - 180), width / 2, featTop + 116);
   }
-  return new Promise(resolve => canvas.toBlob(blob => resolve(blob && new File([blob], kindOf(game) + ".png", {type:"image/png"})), "image/png"));
+  return toFile(kindOf(game) + ".png");
 }
 async function shareGame(game) {
   const text = shareText(game);
@@ -890,18 +906,113 @@ function playerProfile() {
   </section>`;
 }
 const average = record => signed(Math.round(record.points / record.games * 10) / 10).replace(".", ",");
-function statisticsPage() {
+// The ranking picked on the statistics page: its lines in order, and the places with ties.
+function currentRanking() {
   const overall = ["all", "rikiki"].includes(statsContract);
   const order = overall ? overallOrder : statsOrder;
-  const byName = (a, b) => a.player.nickname.localeCompare(b.player.nickname, "fr-BE");
-  const general = overallStatistics(data, statsContract === "rikiki" ? "rikiki" : "whist");
+  const kind = statsContract === "rikiki" ? "rikiki" : "whist";
+  const general = overallStatistics(data, kind);
+  const value = record => order === "rate" ? record.wins / record.attempts
+    : order === "average" ? record.points / record.games : record[order];
   const ranking = data.roster.map(player => ({player,
     record:overall ? general.get(player.id) : playerStatistics(data, player.id).contracts[statsContract]}))
-    .filter(item => item.record).sort((a, b) => {
-      const value = record => order === "rate" ? record.wins / record.attempts
-        : order === "average" ? record.points / record.games : record[order];
-      return value(b.record) - value(a.record) || (overall ? b.record.games - a.record.games : b.record.attempts - a.record.attempts) || byName(a, b);
+    .filter(item => item.record).sort((a, b) => value(b.record) - value(a.record)
+      || (overall ? b.record.games - a.record.games : b.record.attempts - a.record.attempts)
+      || a.player.nickname.localeCompare(b.player.nickname, "fr-BE"));
+  return {overall, order, kind, ranking, ranks:ranksFor(ranking.map(item => value(item.record)))};
+}
+function rankingImage() {
+  const {overall, order, kind, ranking, ranks} = currentRanking();
+  const look = shareLooks[kind];
+  const width = shareWidth;
+  const listTop = 640;
+  const headHeight = 84;
+  const listHeight = headHeight + ranking.length * 122 + 14;
+  const today = new Intl.DateTimeFormat("fr-BE", {dateStyle:"medium"}).format(new Date());
+  const {pen, font, fit, panel, medal, separator, display, toFile} = shareCanvas(kind, listTop + listHeight + 72, "Classement au " + today);
+  const shrink = (text, room, size, smallest, weight) => {
+    do { font(size, weight, display); size -= 2; } while (size >= smallest && pen.measureText(text).width > room);
+    return fit(text, room);
+  };
+  const tone = points => points > 0 ? "#236044" : points < 0 ? "#a13e34" : "#23332b";
+
+  const leaders = ranking.filter((_, index) => ranks[index] === 1);
+  const {record} = leaders[0];
+  const lead = {
+    wins:overall ? record.wins + " victoire" + plural(record.wins) : record.wins + " contrat" + plural(record.wins) + " gagné" + plural(record.wins),
+    points:signed(record.points) + " point" + plural(Math.abs(record.points)),
+    average:overall && average(record) + " par partie",
+    games:record.games + " partie" + plural(record.games),
+    losses:record.losses + " contrat" + plural(record.losses) + " perdu" + plural(record.losses),
+    rate:!overall && successRate(record) + " de réussite",
+  }[order];
+  const played = overall ? data.history.filter(game => kindOf(game) === kind).length : 0;
+  const scope = overall ? played + " partie" + plural(played) + " terminée" + plural(played) : byId[statsContract].label;
+  pen.fillStyle = look.soft;
+  font(30, 700);
+  pen.letterSpacing = "6px";
+  pen.fillText(leaders.length > 1 ? "EN TÊTE EX ÆQUO" : "EN TÊTE", 86, 250);
+  pen.letterSpacing = "0px";
+  pen.fillStyle = look.accent;
+  const names = leaders.length > 3 ? leaders.length + " joueurs" : leaders.map(item => item.player.nickname).join(" & ");
+  pen.fillText(shrink(names, 590, 190, 70, 800), 80, 420);
+  pen.fillStyle = "#fff9e9";
+  font(64, 800, display);
+  pen.fillText(lead, 84, 512);
+  pen.fillStyle = look.soft;
+  font(32, 500);
+  pen.fillText(fit(scope + " · " + ranking.length + " joueur" + plural(ranking.length), 640), 86, 568);
+
+  // Same columns as on the page; the one that decides the order stands out.
+  const columns = overall
+    ? [["wins", "Victoires", item => item.wins], ["points", "Points", item => signed(item.points), true], ["average", "Moyenne", average, true]]
+    : [["wins", "Gagnés", item => item.wins], ["losses", "Perdus", item => item.losses], ["rate", "Réussite", successRate]];
+  const edges = overall ? [636, 808, 980] : [610, 770, 980];
+  panel(listTop, listHeight);
+  columns.forEach(([id, label], index) => {
+    pen.textAlign = "right";
+    pen.fillStyle = id === order ? "#23332b" : "#5d5f50";
+    font(28, id === order ? 800 : 550);
+    pen.fillText(label, edges[index], listTop + 56);
+  });
+  ranking.forEach(({player, record}, index) => {
+    const top = listTop + headHeight + index * 122;
+    const middle = top + 61;
+    separator(top);
+    medal(ranks[index], middle);
+    pen.textAlign = "left";
+    pen.fillStyle = "#23332b";
+    pen.fillText(shrink(player.nickname, 300, 48, 32, 750), 206, middle + 2);
+    const count = overall ? record.games : record.attempts;
+    pen.fillStyle = order === "games" ? "#23332b" : "#5d5f50";
+    font(28, order === "games" ? 800 : 500);
+    pen.fillText(count + (overall ? " partie" : " tentative") + plural(count), 206, middle + 38);
+    pen.textAlign = "right";
+    columns.forEach(([id, , show, points], column) => {
+      pen.fillStyle = points ? tone(record.points) : "#23332b";
+      const text = shrink(String(show(record)), column ? edges[column] - edges[column - 1] - 18 : 110, id === order ? 52 : 42, 28, id === order ? 800 : 500);
+      pen.fillText(text, edges[column], middle + 17);
     });
+  });
+  return toFile("classement-" + (overall ? kind : statsContract) + ".png");
+}
+async function saveRankingImage() {
+  try {
+    const file = await rankingImage();
+    if (!file) throw Error("empty picture");
+    // On iPhone and iPad only the share sheet can put a picture in Photos; it also offers to send it.
+    const apple = "standalone" in navigator && window.matchMedia("(pointer: coarse)").matches;
+    if (apple && navigator.canShare?.({files:[file]})) await navigator.share({files:[file]});
+    else {
+      downloadFile(file);
+      tell("Image téléchargée.");
+    }
+  } catch (error) {
+    if (error?.name !== "AbortError") tell("L’image n’a pas pu être créée.");
+  }
+}
+function statisticsPage() {
+  const {overall, order, ranking} = currentRanking();
   const orders = overall
     ? [["wins","Plus de victoires"],["points","Plus de points"],["average","Meilleure moyenne par partie"],["games","Plus de parties jouées"]]
     : [["wins","Plus de contrats gagnés"],["losses","Plus de contrats perdus"],["rate","Meilleur taux de réussite"]];
@@ -913,7 +1024,8 @@ function statisticsPage() {
     <div class="stats-filters"><label>Classement<select id="stats-contract"><option value="all" ${statsContract === "all" ? "selected" : ""}>Whist, toutes les parties</option><option value="rikiki" ${statsContract === "rikiki" ? "selected" : ""}>Rikiki, toutes les parties</option>${contracts.map(contract => `<option value="${contract.id}" ${statsContract === contract.id ? "selected" : ""}>${escape(contract.label)}</option>`).join("")}</select></label>
     <label>Classer par<select id="stats-order">${orders.map(([value,label]) => `<option value="${value}" ${order === value ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>
     <p class="hint">${overall ? "Seules les parties terminées comptent. Une victoire est une première place, ex æquo compris. La moyenne est le nombre de points par partie." : "Le taux de réussite porte uniquement sur les annonces de chaque joueur. Le nombre de tentatives permet de comparer leur expérience."}</p>
-    ${ranking.length ? `<div class="rule-table-wrap surface">${table}</div>` : overall ? empty("♣","Aucune partie terminée","Le classement apparaîtra après la première partie terminée.") : empty("♣","Aucune annonce pour ce contrat","Personne n’a encore tenté ce contrat.")}
+    ${ranking.length ? `<div class="rule-table-wrap surface">${table}</div>
+    <div class="page-actions ranking-actions"><button class="btn primary" data-action="save-ranking">${icon("download")} Télécharger l’image</button></div>` : overall ? empty("♣","Aucune partie terminée","Le classement apparaîtra après la première partie terminée.") : empty("♣","Aucune annonce pour ce contrat","Personne n’a encore tenté ce contrat.")}
   </section>`;
 }
 function editPlayer(id = "") {
@@ -1348,6 +1460,14 @@ const undo = (restore, next) => ({label:"Annuler", run() {
   go(next);
 }});
 let pendingImport = null;
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const download = document.createElement("a");
+  download.href = url;
+  download.download = file.name;
+  download.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 async function exportData() {
   const text = JSON.stringify(data, null, 2);
   const name = "carnet-whist-" + new Date().toISOString().slice(0, 10) + ".json";
@@ -1361,12 +1481,7 @@ async function exportData() {
   } catch (error) {
     if (error?.name === "AbortError") return;
   }
-  const url = URL.createObjectURL(file);
-  const download = document.createElement("a");
-  download.href = url;
-  download.download = name;
-  download.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadFile(file);
 }
 const counts = state => state.history.length + " partie" + plural(state.history.length) + " et " + (state.roster?.length ?? 0) + " joueur" + plural(state.roster?.length ?? 0);
 function openBackup() {
@@ -1552,6 +1667,7 @@ const actions = {
     go("home", true);
     tell("Partie annulée.", undo(() => { data.active ??= before; }, "board"));
   },
+  "save-ranking"() { void saveRankingImage(); },
   "share-game"() { if (viewedGame) void shareGame(viewedGame); },
   reload() { window.location.reload(); },
   "export-data"() { void exportData(); },
