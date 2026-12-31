@@ -7,6 +7,18 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.15.0 — 2026-12-31
+
+### Modifié
+- Nouveau visuel sur tous les écrans, en clair comme en sombre : aplats verts et or pour le Whist, bleu nuit et corail pour le Rikiki, chiffres plus grands et nouvelle typographie.
+- Navigation en bas de l’écran sur téléphone, en haut sur ordinateur.
+- Partie : les totaux, les rôles et les annonces tiennent dans un seul bandeau, avec les options sous « … ».
+- Historique regroupé par mois, avec un filtre par jeu.
+- Images partagées de la partie et du classement dans le même style.
+
+### Ajouté
+- Écran « Réglages », ouvert depuis l’accueil : barème, groupes, règles, sauvegarde, thème et compte.
+
 ## 1.14.0 — 2026-12-31
 
 ### Ajouté

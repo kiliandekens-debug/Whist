@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#faf4e8">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Le carnet de score de vos parties de whist à quatre ou cinq.">
   <title>Carnet de Whist</title>
   <meta name="color-scheme" content="light dark">
@@ -15,6 +15,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+  <link rel="preload" href="/fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script>
     // Chosen before the page paints so a dark room never gets a white flash.
@@ -27,7 +29,7 @@
       function apply() {
         const dark = choice === "dark" || (choice === "auto" && media.matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
-        document.querySelector('meta[name="theme-color"]').content = dark ? "#14211b" : "#faf4e8";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#0b130f" : "#ffffff";
         const toggle = document.getElementById("theme-toggle");
         if (toggle) toggle.textContent = labels[choice];
       }
@@ -46,19 +48,16 @@
 </head>
 <body>
   <div class="status-bar-fill" aria-hidden="true"></div>
-  <header class="masthead">
-    <div class="nav wrap">
-      <a class="brand" href="/accueil" data-action="home" aria-label="Carnet de Whist, accueil"><img class="brand-mark" src="/icon.svg" width="42" height="42" alt=""><span class="brand-wordmark"><strong>Whist</strong><small>Carnet de score</small></span></a>
-      <nav aria-label="Navigation principale">
-        <a href="/accueil" data-action="home" data-nav="home">Accueil</a>
-        <a href="/historique" data-action="history" data-nav="history">Historique</a>
-        <a href="/bareme" data-action="rules" data-nav="rules"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" d="M5 6h14M5 12h14M5 18h14"/><path stroke-width="3.5" stroke-linecap="round" d="M9 6h.1M15 12h.1M11 18h.1"/></svg><span>Barème</span></a>
-      </nav>
-    </div>
-  </header>
   <main id="app"></main>
   <aside class="wrap cloud-controls"><span id="cloud-status" role="status"></span><button type="button" class="quiet" id="cloud-action" hidden></button></aside>
-  <footer class="footer wrap"><span><span aria-hidden="true">♠</span> Carnet de Whist</span><button type="button" class="theme-toggle" id="backup-button" hidden>Sauvegarde</button><button type="button" class="theme-toggle" id="theme-toggle" title="Changer de thème">Thème auto</button><span class="footer-note" id="app-version"></span></footer>
+  <footer class="footer wrap"><button type="button" class="theme-toggle" id="backup-button" hidden>Sauvegarde</button><button type="button" class="theme-toggle" id="theme-toggle" title="Changer de thème">Thème auto</button><span class="footer-note" id="app-version"></span></footer>
+  <nav class="tabbar" aria-label="Navigation principale">
+    <a class="brand" href="/accueil" data-action="home" aria-label="Carnet de Whist, accueil"><img src="/icon.svg" width="36" height="36" alt=""><strong>Whist</strong></a>
+    <a href="/accueil" data-action="home" data-nav="home settings groups help rules"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 11 8-7 8 7v8.5H4Z"/></svg><span>Accueil</span></a>
+    <a href="/historique" data-action="history" data-nav="history archive"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Historique</span></a>
+    <a href="/classements" data-action="statistics" data-nav="statistics"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="3" d="M5 20v-7M12 20V4m7 16V9"/></svg><span>Classements</span></a>
+    <a href="/joueurs" data-action="players" data-nav="players profile"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M16 5.3a3.5 3.5 0 0 1 0 6.4M18 14.5c2 .8 3.2 2.7 3.5 5.5"/></svg><span>Joueurs</span></a>
+  </nav>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status"></div>
 </body>
