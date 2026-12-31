@@ -91,3 +91,10 @@ test("a passed deal does not count as a round played", async () => {
   assert.deepEqual(game.rounds[0].values, [0, 0, 0, 0]);
   assert.equal(playerStatistics({history:[game], active:null}, "a").roundsPlayed, 0);
 });
+
+test("deals after leaving the table do not count as played", () => {
+  const round = {contract:"ab9", entries:[{seat:0}], tricks:9, values:[30,-10,-10,0,-10]};
+  const game = {players:["a","b","c","d","e"], playerIds:["a","b","c","d","e"], dealer:2, rounds:[round, round], lineups:[{from:0, chairs:[0,1,2,null,4]}]};
+  assert.equal(playerStatistics({history:[game], active:null}, "d").roundsPlayed, 0);
+  assert.equal(playerStatistics({history:[game], active:null}, "e").roundsPlayed, 2);
+});

@@ -7,10 +7,31 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
-## 1.16.0 — 2026-12-31
+## 1.21.0 — 2026-12-31
 
 ### Ajouté
-- App iPhone du carnet, à installer avec TestFlight : même carnet, même compte, utilisable hors connexion.
+- App iPhone « Whist & Rikiki », à installer avec TestFlight : même carnet, même compte, utilisable hors connexion.
+
+## 1.19.0 — 2026-12-31
+
+### Ajouté
+- Whist à cinq : depuis « … », le mort peut quitter la partie, qui continue à quatre, ou laisser sa place à un autre joueur. Ses points restent dans la partie.
+- Whist : après un départ, un cinquième joueur peut prendre la chaise libre.
+
+## 1.18.0 — 2026-12-31
+
+### Modifié
+- Partie : l’écran entier prend la couleur du jeu et l’encodage se fait dans un pavé en bas, toujours ouvert. Les scores et les donnes restent visibles au-dessus.
+- Rikiki : les annonces et les plis se notent un joueur à la fois, dans l’ordre de parole. Les chiffres impossibles sont barrés et le dernier résultat se remplit tout seul.
+- Whist : on touche qui a pris, puis le contrat, puis les plis. Seuls les contrats possibles à un ou à deux joueurs sont proposés.
+- Toucher une donne permet de la corriger sans perdre celle en cours.
+- Nouvelle partie : un seul écran, où l’on touche les joueurs dans l’ordre de la table.
+- Accueil : un grand panneau par jeu, avec le classement de la partie en cours.
+- Fin de partie : le gagnant en grand et un podium.
+- Joueurs et groupes présentés en cartes.
+
+### Ajouté
+- « Rejouer ensemble » relance la dernière table en un geste, sur l’accueil et en fin de partie. Le joueur suivant distribue en premier.
 
 ## 1.15.1 — 2026-12-31
 

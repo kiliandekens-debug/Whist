@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opens the simulator build and takes pictures: sign-in, notebook, dark theme, share sheet.
+# Opens the simulator build and takes pictures: sign-in, notebook, dark theme, share sheet, home screen.
 set -euo pipefail
 app=build/sim/Build/Products/Debug-iphonesimulator/App.app
 id=be.kadeon.whist
@@ -19,6 +19,10 @@ open_app() {
   xcrun simctl io "$device" screenshot "build/shots/$1.png"
 }
 open_app 1-connexion 25
+# Closing the app leaves the home screen, where the name and the icon can be checked.
+xcrun simctl terminate "$device" $id
+sleep 4
+xcrun simctl io "$device" screenshot build/shots/5-accueil-iphone.png
 
 # Without an account in CI, the notebook opens directly, and a script tries what the app adds.
 page="$app/public/index.html"

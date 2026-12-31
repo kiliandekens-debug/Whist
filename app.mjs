@@ -1,5 +1,5 @@
 import {createCloudStore, canonical} from "./cloud.mjs";
-import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints} from "./score.mjs";
+import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints, speakingOrder, closedBid, placeBid, placeTricks, changeChair} from "./score.mjs";
 import {playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
 
 const app = document.querySelector("#app");
@@ -36,14 +36,15 @@ function normalize(snapshot) {
   return migratePlayers(state);
 }
 const pagePaths = {
-  home:"/accueil", setup:"/nouvelle-partie", table:"/nouvelle-partie/table", rikiki:"/nouvelle-partie/rikiki", board:"/partie", help:"/regles",
+  home:"/accueil", setup:"/nouvelle-partie", rikiki:"/nouvelle-partie/rikiki", board:"/partie", help:"/regles",
   history:"/historique", rules:"/bareme", groups:"/groupes", settings:"/reglages", players:"/joueurs", statistics:"/classements",
 };
 const pagesByPath = new Map(Object.entries(pagePaths).map(([screen,path]) => [path,screen]));
 let page = "home";
 let draft = null;
-let score = null;
-let swap = null;
+// The deal being written down at the foot of the game, and the one set aside while another is corrected.
+let pad = null;
+let parked = null;
 let viewedGame = null;
 let viewedPlayerId = null;
 let playerToDelete = null;
@@ -56,7 +57,6 @@ let historyType = "all";
 let historyPlayer = "";
 let rulesTab = "duo";
 let groupToRename = null;
-let rikiki = null;
 let fromRules = "settings";
 let fromHelp = "settings";
 let toastTimer;
@@ -70,6 +70,7 @@ const icons = {
   users:'<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-16a3 3 0 0 1 0 6m4 10v-2a5 5 0 0 0-3-4"/>',
   dealer:'<rect x="5" y="7" width="12" height="14" rx="2"/><path d="M8 4h10a2 2 0 0 1 2 2v11M11 11l2 3-2 3-2-3Z"/>',
   pause:'<path d="M9 5v14M15 5v14"/>',
+  out:'<path d="M10 4H5v16h5M10 12h10m-4-4 4 4-4 4"/>',
   first:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
   swap:'<path d="M4 8h15m-4-4 4 4-4 4m5 4H5m4-4-4 4 4 4"/>',
   check:'<path d="m5 12 4 4L19 6"/>',
@@ -112,6 +113,8 @@ const ranksFor = scores => scores.map(points => 1 + scores.filter(other => other
 const ordinal = rank => `${rank}<sup>${rank === 1 ? "er" : "e"}</sup>`;
 // The seats from first to last; players level on points keep their order at the table.
 const standing = sums => sums.map((_, seat) => seat).sort((a, b) => sums[b] - sums[a] || a - b);
+// Who is still at the table, in order; players who left stay in the scores.
+const present = game => rolesFor(game, game.rounds.length).seats;
 const plural = n => n > 1 ? "s" : "";
 const formatDate = value => new Intl.DateTimeFormat("fr-BE", {dateStyle:"medium", timeStyle:"short"}).format(new Date(value));
 const empty = (name, title, copy) => `<div class="empty">${shape(name)}<strong>${title}</strong><p>${copy}</p></div>`;
@@ -178,9 +181,9 @@ function go(next, replace = false) {
   const path = next === "archive" ? "/historique/" + encodeURIComponent(viewedGame.id)
     : next === "profile" ? "/joueurs/" + encodeURIComponent(viewedPlayerId) : pagePaths[next];
   const samePath = window.location.pathname === path;
-  if (!samePath || window.location.hash || next === "table") {
+  if (!samePath || window.location.hash) {
     const method = replace || samePath ? "replaceState" : "pushState";
-    window.history[method](next === "table" ? {draft} : null, "", path + (replace ? window.location.search : ""));
+    window.history[method](null, "", path + (replace ? window.location.search : ""));
   }
   render();
   window.scrollTo(0, 0);
@@ -195,7 +198,7 @@ function go(next, replace = false) {
 }
 function openPath() {
   const path = window.location.pathname.replace(/\/+$/, "");
-  let next = pagesByPath.get(path) ?? "home";
+  let next = path === "/nouvelle-partie/table" ? "setup" : pagesByPath.get(path) ?? "home";
   const detail = /^\/(historique|joueurs)\/([^/]+)$/.exec(path);
   if (detail) {
     let id;
@@ -209,17 +212,12 @@ function openPath() {
     }
   }
   if (next === "board" && !data.active) next = "home";
-  if (next === "table") {
-    const placed = window.history.state?.draft;
-    if (placed && validNames(placed.players)) draft = placed;
-    if (!validNames(draft?.players)) next = "setup";
-  }
   if (next === "rikiki" && !(draft?.type === "rikiki" && validNames(draft.players, "rikiki"))) next = "setup";
   if (next === "setup" && !draft) draft = makeDraft();
   go(next,true);
 }
 function render() {
-  const screens = {watch:watchView, help:helpPage, rikiki:rikikiOptions, home, setup, table, board, history, archive, rules, groups, settings:settingsPage, players:playersPage, profile:playerProfile, statistics:statisticsPage};
+  const screens = {watch:watchView, help:helpPage, rikiki:rikikiOptions, home, setup, board, history, archive, rules, groups, settings:settingsPage, players:playersPage, profile:playerProfile, statistics:statisticsPage};
   try {
     app.innerHTML = screens[page]();
   } catch (error) {
@@ -230,8 +228,11 @@ function render() {
   }
   // Screens that belong to one game take its colours and its name.
   document.body.dataset.game = ["board", "watch"].includes(page) ? kindOf(data.active ?? data.history[0]) : page === "archive" ? kindOf(viewedGame)
-    : ["setup", "table", "rikiki"].includes(page) ? kindOf(draft) : page === "statistics" && statsContract === "rikiki" ? "rikiki" : "whist";
+    : ["setup", "rikiki"].includes(page) ? kindOf(draft) : page === "statistics" && statsContract === "rikiki" ? "rikiki" : "whist";
   document.body.dataset.page = page;
+  // A message never covers the keys of the deal being written down.
+  const keys = app.querySelector(".play > .pad");
+  toast.style.bottom = keys ? keys.offsetHeight + 12 + "px" : "";
   void syncWakeLock();
   document.querySelectorAll("[data-nav]").forEach(button => {
     if (button.dataset.nav.split(" ").includes(page)) button.setAttribute("aria-current", "page");
@@ -258,106 +259,82 @@ async function syncWakeLock() {
   }
 }
 document.addEventListener("visibilitychange", () => {void syncWakeLock();});
+// The table that last played a game, ready to start again.
+const lastGame = kind => data.history.find(game => kindOf(game) === kind);
 function home() {
   const game = data.active;
-  // The game being played, or the one played last, takes the first and largest field.
+  // The game being played, or the one played last, comes first.
   const lead = game ? kindOf(game) : data.lastType === "rikiki" ? "rikiki" : "whist";
-  const other = lead === "whist" ? "rikiki" : "whist";
-  const sums = game ? totals(game) : [];
-  const ranks = ranksFor(sums);
-  const round = game ? game.rounds.length + 1 : 0;
-  const note = !game ? "Carnet de score"
-    : lead === "whist" ? `Whist, tour ${round} en cours`
-    : round > game.plan.length ? "Rikiki, toutes les donnes sont jouées" : `Rikiki, donne ${round} sur ${game.plan.length}`;
-  return `<div class="screen home-screen">
-    <header class="field home-lead" data-kind="${lead}">${gameArt(lead)}<div class="wrap">
-      <div class="field-bar"><span class="field-note">${note}</span>${roundButton("settings", "Réglages et barème", "tune")}</div>
-      <h1>${game ? "On reprend la partie&nbsp;?" : "On se fait une partie&nbsp;?"}</h1>
-      ${game ? `<ul class="home-scores" role="list" aria-label="Scores de la partie">${game.players.map((name, seat) => `<li><span title="${escape(name)}">${escape(name)}</span><strong class="${game.rounds.length && ranks[seat] === 1 ? "is-first" : ""}">${signed(sums[seat])}</strong></li>`).join("")}</ul>
-        <div class="field-actions"><button class="btn primary" data-action="resume">Reprendre ${icon("next")}</button><button class="btn on-field" data-action="new" data-value="${lead}">Nouvelle</button></div>`
-      : `<div class="field-actions"><button class="btn primary" data-action="new" data-value="${lead}">Jouer au ${gameNames[lead]} ${icon("next")}</button></div>`}
-    </div></header>
-    <section class="field home-other" data-kind="${other}" aria-labelledby="home-other-title">${gameArt(other)}<div class="wrap">
-      <div><h2 id="home-other-title">${gameNames[other]}</h2><p class="field-note">${other === "rikiki" ? "De 2 à 8 joueurs" : "À 4 ou 5 joueurs"}</p></div>
-      <button class="btn primary" data-action="new" data-value="${other}" aria-label="Jouer au ${gameNames[other]}">Jouer</button>
-    </div></section>
-    ${homeCards()}
-  </div>`;
-}
-// What happened last and who leads overall, so the home screen says something between games.
-function homeCards() {
-  const game = data.history[0];
-  if (!game) return `<section class="wrap section">${empty("club", "Ton carnet est vide", "Lance une partie : ses scores et le classement apparaîtront ici.")}</section>`;
-  const sums = totals(game);
-  const ranks = ranksFor(sums);
-  const rows = sums.map((points, seat) => ({points, seat})).sort((a, b) => b.points - a.points);
-  const line = (rank, name, note, points) => `<li><span class="rank">${rank}</span><span class="row-main"><strong>${name}</strong>${note ? `<small>${note}</small>` : ""}</span><strong class="row-value ${color(points)}">${signed(points)}</strong></li>`;
-  const kind = kindOf(game);
-  const last = `<section aria-labelledby="home-last-title">
-    <div class="section-head"><h2 id="home-last-title">Dernière partie</h2><a class="text-action" href="/historique/${encodeURIComponent(game.id)}" data-action="view-game" data-value="${escape(game.id)}">Revoir</a></div>
-    <p class="hint">${gameNames[kind]}, ${formatDate(game.finished)}</p>
-    <ol class="rows" role="list">${rows.map(({points, seat}) => line(ranks[seat], escape(game.players[seat]), "", points)).join("")}</ol>
-  </section>`;
-  const games = data.history.filter(item => kindOf(item) === kind).length;
-  const general = overallStatistics(data, kind);
-  const leaders = games < 2 ? [] : data.roster.map(player => ({player, record:general.get(player.id)}))
-    .filter(item => item.record).sort((a, b) => b.record.wins - a.record.wins || b.record.points - a.record.points);
-  const places = ranksFor(leaders.map(item => item.record.wins));
-  const podium = leaders.length ? `<section aria-labelledby="home-podium-title">
-    <div class="section-head"><h2 id="home-podium-title">Meilleurs au ${gameNames[kind]}</h2><button class="text-action" data-action="ranking-of" data-value="${kind}">Tout voir</button></div>
-    <p class="hint">${games} parties terminées</p>
-    <ol class="rows" role="list">${leaders.slice(0, 3).map(({player, record}, index) => line(places[index], escape(player.nickname), record.wins + " victoire" + plural(record.wins), record.points)).join("")}</ol>
-  </section>` : "";
-  return `<div class="wrap section home-cards">${podium}${last}</div>`;
+  const panel = (kind, index) => {
+    const name = index ? "h2" : "h1";
+    const bar = index ? "" : `<div class="field-bar">${roundButton("settings", "Réglages et barème", "tune")}</div>`;
+    const start = `<div class="field-actions"><button class="btn primary" data-action="new" data-value="${kind}">Jouer</button></div>`;
+    let body = `<p class="field-note">${kind === "rikiki" ? "De 2 à 8 joueurs" : "À 4 ou 5 joueurs"}</p>${start}`;
+    const last = lastGame(kind);
+    if (game && index === 0) {
+      const sums = totals(game);
+      const ranks = ranksFor(sums);
+      const round = game.rounds.length + 1;
+      const note = kind === "whist" ? `Tour ${round}` : round > game.plan.length ? "Toutes les donnes sont jouées" : `Donne ${round} sur ${game.plan.length}, ${game.plan[round - 1]} carte${plural(game.plan[round - 1])}`;
+      body = `<p class="field-note">${note}</p>
+        <ol class="home-scores${game.players.length > 5 ? " is-long" : ""}" role="list" aria-label="Scores de la partie">${standing(sums).map(seat => `<li class="${game.rounds.length && ranks[seat] === 1 ? "is-first" : ""}">${avatar(seat)}<span>${escape(game.players[seat])}</span><strong>${signed(sums[seat])}</strong></li>`).join("")}</ol>
+        <div class="field-actions"><button class="btn primary" data-action="resume">Continuer</button><button class="btn on-field" data-action="new" data-value="${kind}">Nouvelle</button></div>`;
+    } else if (last) body = `<div class="last-table"><span class="stack">${present(last).map((_, chair) => avatar(chair)).join("")}</span><p class="field-note">${present(last).map(seat => escape(last.players[seat])).join(", ")}</p></div>
+        <div class="field-actions"><button class="btn primary" data-action="replay" data-value="${kind}">Rejouer ensemble</button><button class="btn on-field" data-action="new" data-value="${kind}">Autre table</button></div>`;
+    return `<section class="field home-panel${game && index === 0 ? " is-playing" : ""}" data-kind="${kind}">${gameArt(kind)}<div class="wrap">${bar}<div class="home-body"><${name}>${gameNames[kind]}</${name}>${body}</div></div></section>`;
+  };
+  return `<div class="screen home-screen">${[lead, lead === "whist" ? "rikiki" : "whist"].map(panel).join("")}</div>`;
 }
 const playerCounts = {whist:[4, 5], rikiki:[2, 3, 4, 5, 6, 7, 8]};
+const tableSize = {whist:"Choisis 4 ou 5 joueurs", rikiki:"Choisis au moins 2 joueurs"};
+// Players are touched in the order they sit; the last table's players come first.
 function setup() {
-  const count = draft.players.length;
-  const kind = draft.type ?? "whist";
-  const note = kind === "rikiki" ? "Chacun annonce ses plis avant de jouer la donne."
-    : count === 5 ? "Le joueur après le donneur est mort à chaque donne." : "";
-  return `<form class="screen setup-page" id="setup-form">
-    <header class="field" data-kind="${kind}">${gameArt(kind)}<div class="wrap narrow">
+  const kind = kindOf(draft);
+  const ready = validNames(draft.players, kind);
+  const ids = draftPlayerIds();
+  const games = new Map();
+  for (const game of data.history) for (const id of game.playerIds) games.set(id, (games.get(id) ?? 0) + 1);
+  const recent = player => data.lastPlayerIds?.includes(player.id) ? 1 : 0;
+  const known = [...data.roster].sort((a, b) => recent(b) - recent(a) || (games.get(b.id) ?? 0) - (games.get(a.id) ?? 0) || a.nickname.localeCompare(b.nickname, "fr-BE"));
+  const face = (name, seat, value, action) => `<button type="button" class="face${seat < 0 ? "" : " is-picked"}" aria-pressed="${seat >= 0}" data-action="${action}" data-value="${escape(value)}">${seat < 0 ? initial({nickname:name}) : `${avatar(seat)}<i><span class="sr-only">Place </span>${seat + 1}</i>`}<strong>${escape(name)}</strong></button>`;
+  const dealer = draft.players[draft.dealer] ?? draft.players[0];
+  const options = kind === "rikiki" && ready ? rikikiSettings() : null;
+  const shapeNote = options && {updown:"puis retour", up:"en montant", downup:"en descendant d’abord"}[options.shape];
+  return `<section class="screen setup-page field" data-kind="${kind}">${gameArt(kind)}
+    <div class="wrap narrow">
       <div class="field-bar">${back("home")}</div>
-      <h1>Qui joue ?</h1>
-      <fieldset class="segmented"><legend class="sr-only">Jeu</legend>${["whist", "rikiki"].map(value => `<label><input type="radio" name="game" value="${value}" ${kind === value ? "checked" : ""}><span>${gameShape(value)}${gameNames[value]}</span></label>`).join("")}</fieldset>
-    </div></header>
-    <div class="wrap narrow section">
-      <fieldset><legend>Nombre de joueurs</legend><div class="choices" style="--columns:7">
-        ${playerCounts[kind].map(size => `<label class="choice"><input type="radio" name="size" value="${size}" ${count === size ? "checked" : ""}><span>${size}</span></label>`).join("")}
-      </div>${note ? `<p class="hint">${note}</p>` : ""}</fieldset>
-      <div class="setup-players"><div class="section-head"><h2>À table</h2><small>${kind === "rikiki" ? "dans l’ordre de jeu" : "l’ordre se règle ensuite"}</small></div>
-      ${draft.players.map((name, index) => `<div class="player-input">
-        ${avatar(index)}
-        <label><span class="sr-only">Joueur ${index + 1}</span><input class="player-name" name="player${index}" maxlength="24"
-          placeholder="Pseudo du joueur ${index + 1}" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false"
-          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="player-suggestions-${index}"
-          enterkeyhint="${index < count - 1 ? "next" : "go"}" required value="${escape(name)}"></label>
-        <div class="player-suggestions" role="listbox" aria-label="Joueurs proposés" id="player-suggestions-${index}" hidden></div>
-      </div>`).join("")}</div>
-      <p class="error" id="setup-error" role="alert" hidden>Choisis un joueur différent à chaque place, y compris pour les anciens pseudos.</p>
-      <div class="pills">${data.groups.map((group, index) => `<button type="button" class="pill" data-action="use-group" data-value="${index}">${icon("users")}${escape(group.name)}</button>`).join("")}<button class="pill" type="button" data-action="groups">${data.groups.length ? "Gérer les groupes" : icon("users") + "Groupes de joueurs"}</button><button class="pill" type="button" data-action="help">Comment jouer ?</button></div>
+      <div><h1>Qui joue ?</h1><p class="field-note">${gameNames[kind]}. Touche les joueurs dans l’ordre de la table.</p></div>
+      ${data.groups.length ? `<div class="pills">${data.groups.map((group, index) => !playerCounts[kind].includes(group.players.length) ? "" : `<button type="button" class="pill" data-action="use-group" data-value="${index}">${icon("users")}${escape(group.name)}</button>`).join("")}</div>` : ""}
+      <div class="faces">${draft.players.map((name, seat) => ids[seat] ? "" : face(name, seat, name, "drop-name")).join("")}${known.map(player => face(player.nickname, ids.indexOf(player.id), player.id, "pick-player")).join("")}
+        <button type="button" class="face" data-action="new-player"><span class="avatar initial" aria-hidden="true">${icon("plus")}</span><strong>Nouveau</strong></button></div>
+      <div class="pills"><button class="pill" type="button" data-action="groups">Groupes</button><button class="pill" type="button" data-action="help">Comment jouer ?</button></div>
     </div>
-    <div class="bottom"><div class="wrap narrow"><button class="btn primary" type="submit">${kind === "rikiki" ? "Régler la partie" : "Placer les joueurs"} ${icon("next")}</button></div></div>
-  </form>`;
+    <div class="setup-foot"><div class="wrap narrow">
+      ${draft.players.length ? `<button type="button" class="option" data-action="next-dealer"><span>${escape(dealer)} distribue en premier</span><small>Changer</small></button>` : ""}
+      ${options ? `<button type="button" class="option" data-action="rikiki-options"><span>De ${options.min} à ${options.max} carte${plural(options.max)}, ${shapeNote}</span><small>Régler</small></button>` : ""}
+      ${kind === "whist" && draft.players.length === 5 ? '<p class="field-note">À cinq, le joueur après le donneur fait le mort.</p>' : ""}
+      <button type="button" class="btn primary wide" data-action="start" ${ready ? "" : "disabled"}>${ready ? "C’est parti" : tableSize[kind]}</button>
+    </div></div>
+  </section>`;
 }
-// Rikiki settings, chosen once before the first deal.
+// The settings of the last rikiki game, as far as they fit this table.
+function rikikiSettings() {
+  const count = draft.players.length;
+  const limit = Math.floor(52 / count);
+  const settings = draft.rikiki ??= {min:1, shape:"updown", success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings, max:Math.min(Math.floor(51 / count), data.rikikiSettings?.max ?? Infinity)};
+  settings.max = Math.min(settings.max, limit);
+  settings.min = Math.min(settings.min, settings.max);
+  return settings;
+}
 function rikikiOptions() {
   const count = draft.players.length;
   const limit = Math.floor(52 / count);
-  // Start from the settings of the last rikiki game, as far as they fit this table.
-  const settings = draft.rikiki ??= {dealer:0, min:1, shape:"updown", success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings, max:Math.min(Math.floor(51 / count), data.rikikiSettings?.max ?? Infinity)};
-  settings.max = Math.min(settings.max, limit);
-  settings.min = Math.min(settings.min, settings.max);
-  if (settings.dealer >= count) settings.dealer = 0;
+  const settings = rikikiSettings();
   const numbers = selected => Array.from({length:limit}, (_, index) => index + 1).map(value => `<option ${value === selected ? "selected" : ""}>${value}</option>`).join("");
   const points = (name, label, sign) => `<label>${label}<span class="rule-input"><span aria-hidden="true">${sign}</span><input type="number" name="${name}" min="0" max="999" step="1" inputmode="numeric" required value="${settings[name]}"></span></label>`;
   return `<form class="screen" id="rikiki-form">
-    <header class="field" data-kind="rikiki">${gameArt("rikiki")}<div class="wrap narrow"><div class="field-bar">${back("setup", "Prénoms")}</div><h1>Règle la partie</h1><p class="field-note">Rikiki, ${count} joueurs, jusqu’à ${limit} cartes chacun</p></div></header>
+    <header class="field" data-kind="rikiki">${gameArt("rikiki")}<div class="wrap narrow"><div class="field-bar">${back("setup", "Joueurs")}</div><h1>Règle la partie</h1><p class="field-note">Rikiki, ${count} joueurs, jusqu’à ${limit} cartes chacun</p></div></header>
     <div class="wrap narrow section">
-      <fieldset><legend>Qui distribue en premier ?</legend><div class="choices names">
-        ${draft.players.map((name, seat) => `<label class="choice"><input type="radio" name="dealer" value="${seat}" ${settings.dealer === seat ? "checked" : ""}><span>${avatar(seat)}<b>${escape(name)}</b></span></label>`).join("")}
-      </div></fieldset>
       <fieldset><legend>Cartes par joueur</legend><div class="pair"><label class="select-field"><span>Au minimum</span><select name="min">${numbers(settings.min)}</select>${icon("down")}</label>
         <label class="select-field"><span>Au maximum</span><select name="max">${numbers(settings.max)}</select>${icon("down")}</label></div></fieldset>
       <fieldset><legend>Déroulement</legend><div class="choices" style="--columns:1">
@@ -371,93 +348,78 @@ function rikikiOptions() {
         <input type="checkbox" role="switch" id="rikiki-hook" name="hook" ${settings.hook ? "checked" : ""}>
       </div>
       <p class="error" id="rikiki-error" role="alert" hidden>Le minimum de cartes ne peut pas dépasser le maximum.</p>
-      <div class="pills"><button class="pill" type="button" data-action="help">Comment jouer ?</button></div>
     </div>
-    <div class="bottom"><div class="wrap narrow"><button class="btn primary" type="submit">Lancer la partie ${icon("next")}</button></div></div>
+    <div class="bottom"><div class="wrap narrow"><button class="btn primary" type="submit">C’est bon</button></div></div>
   </form>`;
 }
-function table() {
-  const {dealer, dead, first} = rolesFor(draft);
-  return `<section class="screen"><header class="field" data-kind="whist">${gameArt("whist")}<div class="wrap narrow"><div class="field-bar">${back("setup", "Prénoms")}</div><h1>À table</h1><p class="field-note">Mets les joueurs dans l’ordre et choisis qui distribue.</p>
-    <div class="table-felt" data-player-count="${draft.players.length}">${draft.players.map((name, index) => `<article class="seat ${index === dealer ? "is-dealer" : ""} ${index === dead ? "is-dead" : ""} ${swap === index ? "is-swapping" : ""}">
-      ${avatar(index)}<strong title="${escape(name)}">${escape(name)}</strong><small>${index === dealer ? "Donneur" : index === dead ? "Mort" : index === first ? "Parle" : "Place " + (index + 1)}</small>
-      <div class="seat-controls"><button aria-label="${escape(name)} comme donneur" aria-pressed="${index === dealer}" data-action="dealer" data-value="${index}">${icon("dealer")}</button><button aria-label="Échanger la place de ${escape(name)}" aria-pressed="${swap === index}" data-action="swap" data-value="${index}">${icon("swap")}</button></div>
-    </article>`).join("")}</div></div></header>
-    <div class="wrap narrow section"><ul class="key" role="list"><li>${icon("dealer")}<span>Choisir le donneur</span></li><li>${icon("swap")}<span role="status">${swap === null ? "Échanger deux places" : "Choisis maintenant la deuxième place."}</span></li></ul></div>
-    <div class="bottom"><div class="wrap narrow"><button class="btn primary" data-action="start">Lancer la partie ${icon("next")}</button></div></div>
-  </section>`;
+function board() {
+  const game = data.active;
+  if (pad?.game !== game || (pad.index === null && pad.at !== game.rounds.length) || (pad.index !== null && pad.index >= game.rounds.length)) {
+    pad = parked?.game === game && parked.at === game.rounds.length ? parked : newPad(game);
+    parked = null;
+  }
+  return gameView(game, false);
 }
-function roleLine(game, index) {
-  const {dealer, dead, first} = rolesFor(game, index);
-  const name = seat => escape(game.players[seat]);
-  return `${name(dealer)} distribue, ${name(first)} parle en premier${dead === null ? "" : ", " + name(dead) + " fait le mort"}`;
-}
-function board() {return gameView(data.active, false);}
 function watchView() {
   if (data.active) return gameView(data.active, false);
   if (data.history[0]) return gameView(data.history[0], true);
   return `<section class="screen"><div class="wrap narrow section">${head("Suivi en direct", "Les scores de la table, mis à jour tout seuls.")}${empty("club", "Aucune partie en cours", "Les scores apparaîtront ici dès qu’une partie commence.")}</div></section>`;
 }
 function archive() {return gameView(viewedGame, true);}
-function scoreHead(game, seat, points, rank, roles, bid) {
-  const name = escape(game.players[seat]);
-  const wide = game.players.length < 6;
-  const [role, label] = seat === roles?.dealer ? ["dealer", "Donneur"] : seat === roles?.dead ? ["pause", "Mort"] : seat === roles?.first ? ["first", "Parle"] : [];
-  return `<li>${avatar(seat)}<span class="tile-name" title="${name}">${name}</span>
-    <strong data-seat="${seat}" class="tile-score${game.rounds.length && rank === 1 ? " is-first" : ""}">${signed(points)}</strong>
-    <span class="sr-only">${ordinal(rank)}</span>
-    ${bid == null ? "" : `<span class="tile-bid">${game.players.length < 5 ? "annonce" : "dit"} <b>${bid}</b></span>`}
-    ${role ? `<span class="tile-role" data-role="${role}" title="${label}">${wide ? label : icon(role) + `<span class="sr-only">${label}</span>`}</span>` : ""}</li>`;
+// What a player has said or done in the deal being written down.
+function liveNote(game, seat, roles) {
+  const chip = text => `<span class="live-note is-set">${text}</span>`;
+  const now = pad?.game === game && pad.index === null ? pad : null;
+  if (kindOf(game) === "whist") return seat === roles?.dead ? '<span class="live-note">mort</span>' : roles && !roles.seats.includes(seat) ? '<span class="live-note">parti</span>' : now?.entries.some(entry => entry.seat === seat) ? chip("prend") : '<span class="live-note"></span>';
+  const bid = (now?.bids ?? game.pending?.bids)?.[seat];
+  const made = now?.tricks[seat];
+  return bid == null ? '<span class="live-note"></span>' : chip(made == null ? (game.players.length > 5 ? "" : "dit ") + bid : made + "/" + bid);
 }
-function resultBars(game, sums, ranks) {
+function scoreHead(game, seat, points, rank, roles) {
+  const name = escape(game.players[seat]);
+  const dealer = seat === roles?.dealer;
+  return `<li${dealer ? ' class="is-dealer"' : ""}>${avatar(seat)}<span class="tile-name" title="${name}">${name}</span>
+    <strong data-seat="${seat}" class="tile-score${game.rounds.length && rank === 1 ? " is-first" : ""}">${signed(points)}</strong>
+    <span class="sr-only">${ordinal(rank)}${dealer ? ", donneur" : ""}</span>${roles ? liveNote(game, seat, roles) : ""}</li>`;
+}
+function podium(game, sums, ranks) {
   const floor = Math.min(0, ...sums);
   const span = Math.max(...sums) - floor || 1;
-  return `<ol class="result" role="list">${standing(sums).map(seat => [game.players[seat], seat]).map(([name, seat]) => `<li class="${ranks[seat] === 1 ? "is-first" : ""}">
-    <span class="result-column"><strong>${signed(sums[seat])}</strong><i style="height:${Math.round((sums[seat] - floor) / span * 76) + 3}%"></i></span>
-    ${avatar(seat)}<span class="tile-name" title="${escape(name)}">${escape(name)}</span><span class="tile-rank">${ordinal(ranks[seat])}</span></li>`).join("")}</ol>`;
+  return `<ol class="podium" role="list">${standing(sums).map(seat => `<li class="${ranks[seat] === 1 ? "is-first" : ""}"><strong>${signed(sums[seat])}</strong>
+    <span class="podium-step" style="height:${Math.round((sums[seat] - floor) / span * 50) + 32}%">${avatar(seat)}<span class="tile-name" title="${escape(game.players[seat])}">${escape(game.players[seat])}</span><span class="sr-only">${ordinal(ranks[seat])}</span></span></li>`).join("")}</ol>`;
 }
 function gameView(game, finished) {
   const sums = totals(game);
   const ranks = ranksFor(sums);
+  const order = standing(sums);
   const played = game.rounds.length;
   const kind = kindOf(game);
   const rikikiGame = kind === "rikiki";
-  const cards = rikikiGame ? game.plan[played] : null;
   // Every planned rikiki deal has been played; only finishing is left.
   const complete = rikikiGame && played >= game.plan.length;
   const roles = finished || complete ? null : rolesFor(game, played);
   const winners = game.players.filter((_, index) => ranks[index] === 1).map(escape);
-  const heading = finished ? (winners.length > 3 ? "Égalité à " + winners.length : new Intl.ListFormat("fr").format(winners) + (winners.length > 1 ? " gagnent" : " gagne") + " la partie")
+  const heading = finished ? (winners.length > 3 ? "Égalité à " + winners.length : new Intl.ListFormat("fr").format(winners) + (winners.length > 1 ? " gagnent !" : " gagne !"))
     : complete ? "Partie complète" : rikikiGame ? `Donne ${played + 1} sur ${game.plan.length}` : "Tour " + (played + 1);
-  const note = finished ? gameNames[kind] + ", " + formatDate(game.finished)
-    : !rikikiGame ? "Whist, " + game.players.length + " joueurs"
-    : complete ? "Rikiki, toutes les donnes sont jouées"
-    : "Rikiki, " + cards + " carte" + plural(cards) + (cards > 1 ? " chacun" : "") + (game.pending?.trump ? ", " + trumpLabel(game.pending.trump) : "");
-  const bids = rikikiGame && !finished ? game.pending?.bids : null;
-  const primary = (action, label, name = "plus") => `<button class="btn primary" data-action="${action}">${icon(name)}${label}</button>`;
-  const secondary = (action, label, disabled = false) => `<button class="btn secondary" data-action="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
-  const controls = viewer ? ""
-    : finished ? primary("share-game", "Partager", "share") + secondary("rematch", "Rejouer")
-    : !rikikiGame ? primary("add-score", "Ajouter un score") + secondary("finish", "Terminer", !played)
-    : complete ? primary("finish", "Terminer la partie", "check")
-    : bids ? primary("rk-tricks", "Noter les plis") + secondary("rk-bids", "Annonces")
-    : primary("rk-bids", "Noter les annonces") + secondary("finish", "Terminer", !played);
+  const cards = rikikiGame ? game.plan[played] : null;
+  const trump = pad?.game === game && pad.index === null ? pad.trump : game.pending?.trump;
+  const note = finished ? gameNames[kind] + ", " + formatDate(game.finished) : complete ? "Toutes les donnes sont jouées"
+    : (rikikiGame ? cards + " carte" + plural(cards) + (trump ? ", " + trumpLabel(trump) : "") + ". " : "") + escape(game.players[roles.dealer]) + " distribue";
   const live = '<span class="live-badge"><i aria-hidden="true"></i>En direct</span>';
   const menu = roundButton("game-menu", "Options de la partie", "more");
   const title = `<h1>${heading}</h1><p class="field-note">${note}</p>`;
-  return `<section class="screen board" style="--players:${game.players.length}">
-    <header class="field${finished ? " is-finished" : ""}" data-kind="${kind}">${gameArt(kind)}<div class="wrap">
-      ${finished ? `<div class="field-bar">${viewer ? live : back("history", "Historique")}${viewer ? "" : menu}</div>${title}${resultBars(game, sums, ranks)}`
-      : `<div class="field-bar">${viewer ? "" : back("home")}<div class="field-title">${title}</div>${viewer ? live : menu}</div>
-      <ol class="score-heads" role="list" aria-label="Scores cumulés, du premier au dernier">${standing(sums).map(seat => scoreHead(game, seat, sums[seat], ranks[seat], roles, bids?.[seat])).join("")}</ol>`}
-    </div></header>
-    <div class="wrap section">
-      ${finished ? scoreChart(game, true) : ""}
-      <div class="section-head deals-head"><h2>Donnes</h2><small>${!played ? "" : rikikiGame ? "points, puis plis faits / annoncés" : '<i class="taker-key"></i> a joué le contrat'}</small></div>
-      ${played ? dealList(game) : empty(rikikiGame ? "star" : "club", "À vous de jouer !", rikikiGame ? "Note les annonces, jouez la donne, puis note les plis." : "Après la première donne, ajoute le score ici.")}
-      ${finished ? "" : scoreChart(game)}
-    </div>
-    ${controls ? `<div class="bottom"><div class="wrap">${controls}</div></div>` : ""}
+  const deals = played ? dealList(game) : `<p class="play-empty">${viewer ? "Les scores s’afficheront ici, donne après donne." : rikikiGame ? "Note les annonces, jouez la donne, puis note les plis." : "Jouez la donne, puis touche ici qui a pris le contrat."}</p>`;
+  if (finished) return `<section class="screen play is-finished" data-kind="${kind}" style="--players:${game.players.length}">${gameArt(kind)}
+    <div class="wrap"><div class="field-bar">${viewer ? live : back("history", "Historique") + menu}</div>${title}${podium(game, sums, ranks)}</div>
+    <div class="play-rows"><div class="wrap">${scoreChart(game, true)}
+      <div class="deal-names" aria-hidden="true"><span>Donnes</span>${order.map(seat => `<span class="tile-name">${escape(game.players[seat])}</span>`).join("")}</div>${deals}</div></div>
+    ${viewer ? "" : `<div class="bottom"><div class="wrap"><button class="btn primary" data-action="rematch">Rejouer ensemble</button><button class="btn secondary" data-action="share-game">${icon("share")}Partager</button></div></div>`}
+  </section>`;
+  return `<section class="screen play" data-kind="${kind}" style="--players:${game.players.length}">${gameArt(kind)}
+    <div class="wrap play-top"><div class="field-bar">${viewer ? "" : back("home")}<div class="field-title">${title}</div>${viewer ? live : menu}</div>
+      <ol class="score-heads" role="list" aria-label="Scores cumulés, du premier au dernier">${order.map(seat => scoreHead(game, seat, sums[seat], ranks[seat], roles)).join("")}</ol></div>
+    <div class="play-rows"><div class="wrap">${deals}${scoreChart(game)}</div></div>
+    ${viewer ? "" : `<section class="pad" aria-labelledby="pad-title">${padView("pad-title")}</section>`}
   </section>`;
 }
 const trumps = [["♥", "Cœur"], ["♦", "Carreau"], ["♣", "Trèfle"], ["♠", "Pique"], ["none", "Sans atout"]];
@@ -841,23 +803,25 @@ async function shareGame(game) {
 function dealList(game) {
   const rikikiGame = game.type === "rikiki";
   const order = standing(totals(game));
+  const editing = pad?.game === game ? pad.index : null;
   return `<ol class="deals" role="list" reversed>${game.rounds.map((round, index) => {
-    const {dead} = rolesFor(game, index);
-    const {title, note, detail} = rikikiGame ? describeDeal(round, index) : describeRound(game, round, index);
-    const said = round.values.map((value, seat) => `${game.players[seat]} ${signed(value)}`).join(", ");
+    const {dead, seats} = rolesFor(game, index);
+    const {title, note, detail} = rikikiGame ? describeDeal(round, index, game.players.length > 5) : describeRound(game, round, index);
+    const said = seats.map(seat => `${game.players[seat]} ${signed(round.values[seat])}`).join(", ");
     const value = seat => {
       if (!rikikiGame && seat === dead) return '<span class="is-dead"><small>mort</small></span>';
+      if (!seats.includes(seat)) return '<span class="is-dead"><small aria-label="absent">·</small></span>';
       const taker = !rikikiGame && round.entries.some(entry => entry.seat === seat);
       return `<span class="${color(round.values[seat])}${taker ? " is-taker" : ""}"><b>${signed(round.values[seat])}</b>${rikikiGame ? `<small>${round.tricks[seat]}/${round.bids[seat]}</small>` : ""}</span>`;
     };
     const inner = `<span class="deal-name"><strong>${escape(title)}</strong><small>${escape(note)}</small></span>${order.map(value).join("")}`;
     return `<li>${viewer ? `<div class="deal">${inner}</div>`
-      : `<button class="deal" data-action="${rikikiGame ? "rk-edit" : "edit-score"}" data-value="${index}" aria-label="${escape(`Modifier ${rikikiGame ? "" : "le tour " + (index + 1) + ", "}${title}, ${detail} : ${said}`)}">${inner}</button>`}</li>`;
+      : `<button class="deal${editing === index ? " is-editing" : ""}" data-action="edit-round" data-value="${index}" aria-label="${escape(`Modifier ${rikikiGame ? "" : "le tour " + (index + 1) + ", "}${title}, ${detail} : ${said}`)}">${inner}</button>`}</li>`;
   }).reverse().join("")}</ol>`;
 }
-function describeDeal(round, index) {
+function describeDeal(round, index, crowded = false) {
   const cards = round.cards + " carte" + plural(round.cards);
-  return {title:"Donne " + (index + 1), note:cards + (!round.trump ? "" : round.trump === "none" ? " SA" : " " + round.trump), detail:cards + (round.trump ? ", " + trumpLabel(round.trump) : "")};
+  return {title:"Donne " + (index + 1), note:(crowded && round.trump ? round.cards : cards) + (!round.trump ? "" : round.trump === "none" ? " SA" : " " + round.trump), detail:cards + (round.trump ? ", " + trumpLabel(round.trump) : "")};
 }
 function describeRound(game, round, index) {
   if (round.contract === passedDeal) return {title:"Passe", note:"tout le monde", detail:"tout le monde passe"};
@@ -902,17 +866,17 @@ function history() {
 }
 const groupKind = group => group.type ?? (playerCounts.whist.includes(group.players.length) ? "whist" : "rikiki");
 function groups() {
-  return `<section class="screen"><div class="wrap narrow section"><div class="page-bar">${draft ? back("setup", "Prénoms") : back("settings", "Réglages")}</div>${head("Groupes", "Retrouve tes tables habituelles sans ressaisir les noms.")}
-    ${data.groups.length ? `<div class="rows">${data.groups.map((group, index) => `<article class="group-item"><div class="row-main"><strong>${escape(group.name)}</strong><small>${gameNames[groupKind(group)]} : ${group.players.map(escape).join(", ")}</small>
-      <span class="group-tools"><button class="text-action" data-action="rename-group" data-value="${index}">Renommer</button><button class="text-action danger" data-action="delete-group" data-value="${index}">Supprimer</button></span></div>
-      <button class="btn primary small" data-kind="${groupKind(group)}" data-action="use-group" data-value="${index}" aria-label="Jouer avec ${escape(group.name)}">Jouer</button></article>`).join("")}</div>` : empty("diamond", "Aucun groupe enregistré", "Tu peux enregistrer les joueurs que tu viens de saisir ou ceux de ta dernière partie.")}
+  return `<section class="screen"><div class="wrap narrow section"><div class="page-bar">${draft ? back("setup", "Joueurs") : back("settings", "Réglages")}</div>${head("Groupes", "Retrouve tes tables habituelles sans ressaisir les noms.")}
+    ${data.groups.length ? `<div class="game-cards">${data.groups.map((group, index) => `<article class="group-card field" data-kind="${groupKind(group)}">${gameArt(groupKind(group))}
+      <div><h2>${escape(group.name)}</h2><p class="field-note">${gameNames[groupKind(group)]} : ${group.players.map(escape).join(", ")}</p></div>
+      <div class="field-actions"><button class="btn primary" data-action="use-group" data-value="${index}" aria-label="Jouer avec ${escape(group.name)}">Jouer</button><button class="btn on-field" data-action="rename-group" data-value="${index}">Renommer</button><button class="btn on-field" data-action="delete-group" data-value="${index}">Supprimer</button></div></article>`).join("")}</div>` : empty("diamond", "Aucun groupe enregistré", "Tu peux enregistrer les joueurs que tu viens de choisir ou ceux de ta dernière partie.")}
     <div class="stack-actions"><button class="btn secondary" data-action="save-group" ${validNames(draft?.players, draft?.type) || data.last ? "" : "disabled"}>${icon("plus")}Enregistrer un groupe</button>${data.last ? `<button class="btn secondary" data-action="last-group">Reprendre les derniers joueurs</button>` : ""}</div>
   </div></section>`;
 }
 function playerCards(query = "") {
   const players = query.trim() ? matchingPlayers(data.roster, query) : [...data.roster].sort((a,b) => a.nickname.localeCompare(b.nickname,"fr-BE"));
   const games = player => data.history.filter(game => game.playerIds.includes(player.id)).length;
-  return players.length ? `<div class="rows">${players.map(player => `<a class="row-link" href="/joueurs/${encodeURIComponent(player.id)}" data-action="view-player" data-value="${escape(player.id)}">${initial(player)}<span class="row-main"><strong>${escape(player.nickname)}</strong><small>${games(player) ? games(player) + " partie" + plural(games(player)) : "Aucune partie terminée"}${player.aliases.length ? ", avant " + player.aliases.map(escape).join(", ") : ""}</small></span>${icon("next")}</a>`).join("")}</div>`
+  return players.length ? `<div class="faces">${players.map(player => `<a class="face" href="/joueurs/${encodeURIComponent(player.id)}" data-action="view-player" data-value="${escape(player.id)}">${initial(player)}<strong>${escape(player.nickname)}</strong><small>${player.aliases.length ? "avant " + player.aliases.map(escape).join(", ") : games(player) ? games(player) + " partie" + plural(games(player)) : "Aucune partie"}</small></a>`).join("")}</div>`
     : empty("spade", "Aucun joueur", query.trim() ? "Aucun pseudo ne correspond à ta recherche." : "Ajoute ton premier joueur. Les autres suivront.");
 }
 function playersPage() {
@@ -1105,16 +1069,6 @@ function draftPlayerIds(names = draft.players) {
       ? selected.id : findPlayer(data.roster,name)?.id ?? null;
   });
 }
-function updateSuggestions(input) {
-  const index = Number(input.name.slice(6));
-  const list = app.querySelector("#player-suggestions-" + index);
-  const selected = new Set(draftPlayerIds().filter((_,seat) => seat !== index));
-  const matches = matchingPlayers(data.roster,input.value).filter(player => !selected.has(player.id) && playerKey(player.nickname) !== playerKey(input.value)).slice(0,4);
-  list.innerHTML = matches.map(player => `<button type="button" role="option" aria-selected="false" data-action="select-player" data-value="${escape(player.id)}" data-seat="${index}"><strong>${escape(player.nickname)}</strong>${player.aliases.length ? `<small>${player.aliases.map(escape).join(", ")}</small>` : ""}</button>`).join("");
-  list.hidden = !matches.length;
-  input.setAttribute("aria-expanded",String(!!matches.length));
-  if (matches.length) keepPlayerInputVisible();
-}
 const ruleValue = (contract, field) => data.overrides[contract.id]?.[field] ?? contract[field];
 function ruleInput(items, fields, sign, label) {
   const name = items.map(item => item.id).join(",") + ":" + fields.join(",");
@@ -1165,287 +1119,292 @@ function showDialog(html) {
   dialog.innerHTML = html;
   if (!dialog.open) dialog.showModal();
 }
-// The totals, from first to last, stay in view while a deal is being written down.
-function standingStrip(game) {
-  const sums = totals(game);
-  const ranks = ranksFor(sums);
-  const count = game.players.length;
-  return `<ol class="standing" role="list" style="--columns:${count > 5 ? Math.ceil(count / 2) : count}" aria-label="Classement">${standing(sums).map(seat => `<li class="${game.rounds.length && ranks[seat] === 1 ? "is-first" : ""}"><span title="${escape(game.players[seat])}">${ordinal(ranks[seat])} ${escape(game.players[seat])}</span><strong>${signed(sums[seat])}</strong></li>`).join("")}</ol>`;
-}
-function dialogHead(title, note = "", extra = "") {
-  return `<header class="dialog-head"><div><h2 id="dialog-title">${title}</h2>${note ? `<p>${note}</p>` : ""}</div><button class="dialog-close" data-action="close" aria-label="Fermer">×</button>${extra}</header>`;
+function dialogHead(title, note = "") {
+  return `<header class="dialog-head"><div><h2 id="dialog-title">${title}</h2>${note ? `<p>${note}</p>` : ""}</div><button class="dialog-close" data-action="close" aria-label="Fermer">×</button></header>`;
 }
 function openMenu(title, items) {
   showDialog(`${dialogHead(title)}<div class="dialog-main menu">${items.filter(Boolean).map(([action, label, danger]) => `<button class="row-link${danger ? " danger" : ""}" data-action="${action}" data-value="${viewedPlayerId ?? ""}"><strong>${label}</strong>${icon("next")}</button>`).join("")}</div>`);
 }
 dialog.addEventListener("close", () => {
+  if (page === "archive" && !dialog.open) pad = null;
   if (restoreFocus?.isConnected) restoreFocus.focus();
   restoreFocus = null;
 });
 function ask(title, copy, action, label, dismissLabel = "Annuler") {
   showDialog(`${dialogHead(title)}<div class="dialog-main"><p class="body-copy">${copy}</p></div><div class="dialog-actions"><button class="btn secondary" data-action="close">${dismissLabel}</button><button class="btn primary" data-action="${action}">${label}</button></div>`);
 }
-function openScore(index = null) {
-  const game = page === "archive" ? viewedGame : data.active;
-  const round = index === null ? null : game?.rounds[index];
-  if (!game || (index !== null && !round)) return;
-  score = round && round.contract !== passedDeal ? {game, index, mode:byId[round.contract].mode, contract:round.contract, entries:round.entries.map(entry => ({...entry})), tricks:round.tricks, doubled:round.doubled, rules:{...round.rules}}
-    : {game, index, mode:"duo", contract:null, entries:[], tricks:null, doubled:false, rules:null};
-  if (byId[round?.contract]?.outcomeOnly) {
-    score.entries = round.entries.map(entry => ({seat:entry.seat,
-      won:declarationWon(byId[round.contract], entry, round.entries.length === 2 ? entry.tricks : round.tricks)}));
-    score.tricks = null;
+// A deal is written down at the foot of the game, one question at a time; the scores stay in view above.
+function newPad(game, index = null) {
+  const round = index === null ? null : game.rounds[index];
+  const at = index ?? game.rounds.length;
+  if (kindOf(game) === "rikiki") {
+    const cards = round?.cards ?? game.plan[at];
+    if (cards == null) return null;
+    const blank = game.players.map(() => null);
+    const bids = [...(round?.bids ?? game.pending?.bids ?? blank)];
+    return {game, index, at, cards, bids, tricks:[...(round?.tricks ?? blank)], auto:[], trump:round ? round.trump ?? null : game.pending?.trump ?? null,
+      phase:round ? "sum" : bids.includes(null) ? "bids" : "tricks", seat:speakingOrder(game, at)[0]};
   }
-  renderScore();
+  const contract = byId[round?.contract];
+  return {game, index, at, contract:contract?.id ?? null, tricks:contract?.outcomeOnly ? null : round?.tricks ?? null, doubled:round?.doubled ?? false, rules:contract ? {...round.rules} : null,
+    entries:contract ? round.entries.map(entry => ({seat:entry.seat, tricks:null, ...(contract.outcomeOnly
+      ? {won:declarationWon(contract, entry, round.entries.length === 2 ? entry.tricks : round.tricks)} : {})})) : []};
 }
-function scoreValues() {
-  const game = score.game;
-  const contract = byId[score.contract];
-  if (!contract || score.entries.length < contract.players) return null;
-  const individual = contract.target === 0 && score.entries.length === 2;
-  if (contract.outcomeOnly) {
-    if (score.entries.some(entry => typeof entry.won !== "boolean")) return null;
-  } else if (individual) {
-    if (score.entries.some(entry => entry.tricks === null)) return null;
-    const count = score.entries.reduce((sum, entry) => sum + entry.tricks, 0);
-    if (count > (contract.id === "small" ? 12 : 13)) return null;
-  } else if (score.tricks === null) return null;
-  return calculateRound(game, score.index ?? game.rounds.length, contract, score.entries, score.tricks, score.doubled, score.rules ?? game.overrides?.[contract.id]);
-}
-function trickPicker(selected, max, target, seat = "all") {
-  return `<div class="tricks">${Array.from({length:max + 1}, (_, n) => `<button aria-label="${n} pli${plural(n)}${seat === "all" ? "" : " pour " + escape(score.game.players[seat])}" aria-pressed="${n === selected}" class="${n === target ? "target" : ""}" data-action="tricks" data-value="${n}" data-seat="${seat}">${n}</button>`).join("")}</div>`;
-}
-function outcomePicker(entry) {
-  const name = escape(score.game.players[entry.seat]);
-  return `<div class="trick-row"><p class="hint">${name}</p><div class="segmented outcome-picker" role="group" aria-label="Résultat de ${name}">${[true,false].map(won => `<button aria-pressed="${entry.won === won}" data-action="outcome" data-value="${Number(won)}" data-seat="${entry.seat}">${won ? "Gagné" : "Perdu"}</button>`).join("")}</div></div>`;
-}
-function scorePreview(game, index, values, dead = null) {
-  const sums = totals(game);
-  const replaced = game.rounds[index]?.values;
-  return `<ul class="score-preview" role="list" style="--players:${game.players.length}" aria-label="Points de la donne et nouveaux totaux">${standing(sums).map(seat => {
-    const name = escape(game.players[seat]);
-    return `<li><span title="${name}">${name}</span><strong class="${color(values[seat])}">${seat === dead ? "mort" : signed(values[seat])}</strong><small>${game.players.length < 5 ? "total " : ""}${signed(sums[seat] + values[seat] - (replaced?.[seat] ?? 0))}</small></li>`;
-  }).join("")}</ul>`;
-}
-function renderScore() {
-  const game = score.game;
-  const contract = byId[score.contract];
-  const index = score.index ?? game.rounds.length;
-  const {dead} = rolesFor(game, index);
-  const values = scoreValues();
-  const individual = contract?.target === 0 && score.entries.length === 2;
-  const active = dialog.open ? document.activeElement : null;
-  const focusData = active?.dataset ? {...active.dataset} : null;
-  const scroll = dialog.scrollTop;
-  const max = contract?.id === "small" ? 12 : 13;
-  const entriesTotal = score.entries.reduce((sum, entry) => sum + (entry.tricks ?? 0), 0);
-  const playerHint = contract?.multiple ? "un ou deux joueurs" : contract?.players === 2 ? "deux joueurs" : contract ? "un joueur" : "choisis d’abord le contrat";
-  showDialog(`${dialogHead((score.index === null ? "Score du tour " : "Modifier le tour ") + (index + 1), roleLine(game, index), standingStrip(game))}
-    <div class="dialog-main score-entry">
-      <fieldset><legend>Contrat</legend><div class="segmented mode-tabs" role="group" aria-label="Famille de contrats">${Object.entries(modes).map(([key, mode]) => `<button aria-pressed="${key === score.mode}" data-action="mode" data-value="${key}">${mode.name}</button>`).join("")}</div>
-      <div class="chips" data-mode="${score.mode}">${contracts.filter(item => item.mode === score.mode && (item.id !== "piccolo" || game.piccolo)).map(item => `<button aria-pressed="${item.id === score.contract}" data-action="contract" data-value="${item.id}">${item.label}</button>`).join("")}</div></fieldset>
-      <fieldset><legend>Qui joue ? <small>${playerHint}</small></legend><div class="pick-players">
-      ${game.players.map((name, seat) => seat === dead ? "" : `<button ${contract ? "" : "disabled"} aria-label="${escape(name)}" aria-pressed="${score.entries.some(entry => entry.seat === seat)}" data-action="player" data-value="${seat}">${avatar(seat)}<span class="pick-name">${escape(name)}</span></button>`).join("")}</div></fieldset>
-      ${contract ? `<fieldset><legend>${contract.outcomeOnly ? "Résultat" : "Plis gagnés"}${contract.outcomeOnly || individual ? "" : ` <small>${contract.target} demandé${plural(contract.target)}</small>`}</legend>${contract.outcomeOnly
-        ? (score.entries.length ? score.entries.map(outcomePicker).join("") : '<p class="hint">Sélectionne le ou les déclarants pour encoder leur résultat.</p>') : individual
-        ? score.entries.map(entry => `<div class="trick-row"><p class="hint">${escape(game.players[entry.seat])}</p>${trickPicker(entry.tricks,max,0,entry.seat)}</div>`).join("")
-        : trickPicker(score.tricks,max,contract.target)}
-        ${!contract.outcomeOnly && individual && entriesTotal > max ? `<p class="error" role="alert">Le total des deux joueurs dépasse ${max} plis.</p>` : ""}
-      </fieldset>` : ""}
-      <div class="double-row"><span id="double-label">Donne doublée</span><div class="segmented" role="group" aria-labelledby="double-label">${[false,true].map(option => `<button aria-pressed="${score.doubled === option}" data-action="double" data-value="${Number(option)}">${option ? "Oui, ×2" : "Non"}</button>`).join("")}</div></div>
-      ${game.rounds[score.index]?.contract === passedDeal ? "" : '<button class="text-action" data-action="pass-deal">Tout le monde passe</button>'}
-      <p class="suit-order"><span>Ordre des couleurs</span><span class="suit-rank" role="img" aria-label="De la plus forte à la moins forte : cœur, carreau, trèfle, pique">${[["♥","Cœur",true],["♦","Carreau",true],["♣","Trèfle"],["♠","Pique"]].map(([suit, name, red]) => `<b class="${red ? "red-suit" : ""}">${suit}</b> ${name}`).join('<i aria-hidden="true">›</i>')}</span></p>
-      ${score.index === null || !canRemoveRound(game) ? "" : `<button class="text-action danger" data-action="remove-round" data-value="${score.index}">Supprimer cette donne</button>`}
-    </div>
-    <div class="score-footer">
-      ${values ? scorePreview(game, score.index, values, dead) : ""}
-      <button class="btn primary wide" data-action="confirm-score" ${values ? "" : "disabled"}>${icon("check")}${score.index === null ? "Enregistrer le score" : "Enregistrer"}</button>
-    </div>`);
-  if (focusData?.action) {
-    const same = Array.from(dialog.querySelectorAll("[data-action]")).find(button =>
-      button.dataset.action === focusData.action && button.dataset.value === focusData.value && button.dataset.seat === focusData.seat);
-    same?.focus({preventScroll:true});
+function drawPad(action, value, seat) {
+  if (page === "archive") {
+    showDialog(`<section class="pad" data-kind="${kindOf(pad.game)}">${padView("dialog-title")}</section>`);
+  } else {
+    const top = app.querySelector(".play-rows")?.scrollTop ?? 0;
+    render();
+    const rows = app.querySelector(".play-rows");
+    if (rows) rows.scrollTop = top;
   }
-  dialog.scrollTop = scroll;
+  const root = page === "archive" ? dialog : app;
+  // A choice that stays on screen keeps the focus; otherwise the next question takes it.
+  const same = action && [...root.querySelectorAll(`.pad [data-action="${action}"]`)].find(button => button.dataset.value === value && button.dataset.seat === seat);
+  const title = root.querySelector(".pad h2");
+  if (title) title.tabIndex = -1;
+  (same ?? title)?.focus({preventScroll:true, focusVisible:false});
+}
+function padView(titleId) {
+  if (!pad) return `<h2 id="${titleId}" class="sr-only">Partie complète</h2><button class="btn primary wide" data-action="confirm-finish">Voir le résultat</button>`;
+  return kindOf(pad.game) === "rikiki" ? rikikiPad(titleId) : whistPad(titleId);
+}
+const askLine = (id, title, note, before = "", after = "") => `<div class="ask">${before}<h2 id="${id}">${title}${note ? `<small>${note}</small>` : ""}</h2>${after}</div>`;
+const padButton = (action, label) => `<button type="button" class="pad-button" data-action="${action}">${label}</button>`;
+const leaveEdit = () => pad.index === null ? "" : padButton("pad-close", page === "archive" ? "Fermer" : "Annuler");
+const removeLink = () => pad.index === null || !canRemoveRound(pad.game) ? "" : `<button type="button" class="text-action danger" data-action="remove-round" data-value="${pad.index}">Supprimer cette donne</button>`;
+const sumOf = values => values.reduce((sum, value) => sum + (value ?? 0), 0);
+function numberKeys(action, count, {selected = null, target = null, closed = null, most = Infinity, seat = "", who = ""}) {
+  const columns = count <= 6 ? count : count <= 10 ? 5 : 7;
+  return `<div class="keys${count > 14 ? " is-dense" : ""}" style="--columns:${columns}">${Array.from({length:count}, (_, n) => `<button type="button" data-action="${action}" data-value="${n}" data-seat="${seat}" aria-pressed="${n === selected}" class="${n === target ? "target" : ""}${n === closed ? " closed" : ""}" aria-label="${n} pli${plural(n)}${who ? " pour " + who : ""}${n === target ? ", annoncé" : ""}${n === closed ? ", interdit au donneur" : ""}" ${n === closed || n > most ? "disabled" : ""}>${n}</button>`).join("")}</div>`;
+}
+const padValues = () => {
+  const {game, cards, bids, tricks} = pad;
+  if (kindOf(game) === "rikiki") return bids.includes(null) || tricks.includes(null) || sumOf(tricks) !== cards || (game.hook && sumOf(bids) === cards) ? null
+    : bids.map((bid, seat) => rikikiPoints(bid, tricks[seat], game.rules));
+  const contract = byId[pad.contract];
+  if (!contract || pad.entries.length < contract.players) return null;
+  if (contract.outcomeOnly ? pad.entries.some(entry => typeof entry.won !== "boolean") : tricks === null) return null;
+  return calculateRound(game, pad.at, contract, pad.entries, tricks, pad.doubled, pad.rules ?? game.overrides?.[contract.id]);
+};
+function rikikiPad(titleId) {
+  const {game, at, cards, bids, tricks, phase, seat} = pad;
+  const order = speakingOrder(game, at);
+  const name = escape(game.players[seat]);
+  const {dealer} = rolesFor(game, at);
+  if (phase === "fix") return `${askLine(titleId, name, `Donne ${at + 1}, ${cards} carte${plural(cards)}`, avatar(seat), padButton("pad-sum", "Retour"))}
+    <p class="pad-label">Annonce</p>${numberKeys("fix-bid", cards + 1, {selected:bids[seat], closed:seat === dealer ? closedBid(game, at, bids, cards) : null, seat, who:name})}
+    <p class="pad-label">Plis faits</p>${numberKeys("fix-made", cards + 1, {selected:tricks[seat], target:bids[seat], seat, who:name})}`;
+  if (phase === "sum") {
+    const values = padValues();
+    const made = sumOf(tricks);
+    const problem = made !== cards ? `Les plis font ${made}, il en faut ${cards}.` : values ? "" : "Le total des annonces ne peut pas être égal au nombre de cartes.";
+    return `${askLine(titleId, pad.index === null ? "C’est bon ?" : "Donne " + (at + 1), "Touche un joueur pour corriger.", "", leaveEdit())}
+      <div class="pad-sum">${order.map(who => {
+        const points = rikikiPoints(bids[who], tricks[who], game.rules);
+        return `<button type="button" data-action="pad-fix" data-seat="${who}"><span class="tile-name">${escape(game.players[who])}</span><strong class="${color(points)}">${signed(points)}</strong><small>${tricks[who]} sur ${bids[who]}</small></button>`;
+      }).join("")}</div>
+      ${problem ? `<p class="error" role="alert">${problem}</p>` : ""}
+      <button type="button" class="btn primary wide" data-action="pad-save" ${values ? "" : "disabled"}>Enregistrer</button>${removeLink()}`;
+  }
+  const saying = phase === "bids";
+  const list = saying ? bids : tricks;
+  const said = sumOf(bids);
+  const others = tricks.reduce((sum, value, who) => sum + (who === seat || pad.auto.includes(who) ? 0 : value ?? 0), 0);
+  const note = !saying ? `avait annoncé ${bids[seat]}` : seat === order[0] && said === 0 ? "Parle en premier" : `${said - (bids[seat] ?? 0)} annoncé${plural(said - (bids[seat] ?? 0))} sur ${cards}`;
+  const suitKeys = `<div class="trumps" role="group" aria-label="Atout">${trumps.map(([value, label]) => `<button type="button" aria-label="${value === "none" ? label : "Atout " + label.toLowerCase()}" aria-pressed="${pad.trump === value}" class="${["♥", "♦"].includes(value) ? "red-suit" : ""}" data-action="pad-trump" data-value="${value}">${value === "none" ? "SA" : shape({"♥":"heart", "♦":"diamond", "♣":"club", "♠":"spade"}[value])}</button>`).join("")}</div>`;
+  return `${askLine(titleId, saying ? name + " annonce\u00a0?" : `Plis de ${name} ?`, note, avatar(seat), saying ? suitKeys : padButton("pad-bids", "Annonces"))}
+    ${numberKeys("pad-number", cards + 1, {selected:list[seat], target:saying ? null : bids[seat], closed:saying && seat === dealer ? closedBid(game, at, bids, cards) : null, most:saying || tricks[seat] !== null ? cards : cards - others, who:name})}
+    <div class="turns" role="group" aria-label="Joueurs">${order.map((who, turn) => `<button type="button" data-action="pad-turn" data-seat="${who}" aria-label="${escape(game.players[who])}${list[who] === null ? "" : ", " + list[who]}" aria-current="${who === seat}" ${who !== seat && list[who] === null && order.slice(0, turn).some(before => list[before] === null) ? "disabled" : ""}>${avatar(who)}${list[who] ?? ""}</button>`).join("")}</div>`;
+}
+// Contracts for one player alone, or for two: two against two, or two misères in the same deal.
+const contractRows = {1:[["solo6", "solo7", "solo8"], ["ab9", "ab10", "ab11"], ["small", "large"], ["solo8small", "largetrou"], ["piccolo"], ["smallslam", "slam"]],
+  2:[["duo8", "duo9", "duo10"], ["duo11", "duo12", "duo13"], ["trou", "small"], ["large", "largetrou"]]};
+function whistPad(titleId) {
+  const {game, at, entries, tricks} = pad;
+  const {dead, first, seats:table} = rolesFor(game, at);
+  const contract = byId[pad.contract];
+  const seats = table.map((_, offset) => table[(table.indexOf(first) + offset) % table.length]).filter(seat => seat !== dead);
+  const names = entries.map(entry => escape(game.players[entry.seat]));
+  const who = names.join(" et ");
+  if (!contract) {
+    const rows = contractRows[entries.length] ?? [];
+    return `${askLine(titleId, entries.length === 2 ? "Quel contrat ?" : entries.length ? who + " joue quoi ?" : "Qui a pris ?", entries.length === 2 ? who : entries.length ? "Pour un duo, touche aussi son partenaire." : "Un joueur seul, ou deux partenaires.", "", leaveEdit())}
+      <div class="takers">${seats.map(seat => `<button type="button" data-action="pad-taker" data-seat="${seat}" aria-pressed="${entries.some(entry => entry.seat === seat)}">${avatar(seat)}<span class="tile-name">${escape(game.players[seat])}</span></button>`).join("")}</div>
+      ${rows.length ? `<div class="contracts">${rows.map(row => row.filter(id => id !== "piccolo" || game.piccolo).map(id => `<button type="button" style="--span:${6 / row.length}" data-action="pad-contract" data-value="${id}">${byId[id].label}</button>`).join("")).join("")}</div>`
+        : `<p class="suit-order">Cœur bat carreau, qui bat trèfle, qui bat pique.</p>${pad.index === null ? `<div class="pad-links"><button type="button" class="text-action" data-action="pad-pass">Tout le monde passe</button>${game.rounds.length ? '<button type="button" class="text-action" data-action="finish">Terminer la partie</button>' : ""}</div>` : ""}`}${entries.length ? "" : removeLink()}`;
+  }
+  const label = contract.label;
+  const values = padValues();
+  const change = leaveEdit() + padButton("pad-contracts", "Changer");
+  if (!values && contract.outcomeOnly) return `${askLine(titleId, label, entries.length > 1 ? who : who + " a réussi ?", "", change)}
+    ${entries.map(entry => `${entries.length > 1 ? `<p class="pad-label">${escape(game.players[entry.seat])}</p>` : ""}<div class="keys" style="--columns:2">${[true, false].map(won => `<button type="button" aria-pressed="${entry.won === won}" aria-label="${won ? "Gagné" : "Perdu"} pour ${escape(game.players[entry.seat])}" data-action="pad-won" data-value="${Number(won)}" data-seat="${entry.seat}">${won ? "Gagné" : "Perdu"}</button>`).join("")}</div>`).join("")}`;
+  if (!values) return `${askLine(titleId, "Combien de plis ?", `${who}, ${label} : ${contract.target} demandé${plural(contract.target)}`, "", change)}
+    ${numberKeys("pad-number", 14, {target:contract.target})}`;
+  const results = contract.outcomeOnly ? entries.map(entry => entry.won) : [declarationWon(contract, entries[0], tricks)];
+  const outcome = results.every(Boolean) ? "Gagné" : results.some(Boolean) ? "Un gagné, un perdu" : "Perdu";
+  return `${askLine(titleId, outcome + (tricks === null ? "" : `, ${tricks} pli${plural(tricks)}`), `${who}, ${label}`, "", leaveEdit() + padButton("pad-result", "Corriger"))}
+    <div class="pad-sum">${seats.map(seat => `<div><span class="tile-name">${escape(game.players[seat])}</span><strong class="${color(values[seat])}">${signed(values[seat])}</strong></div>`).join("")}</div>
+    <div class="pad-actions"><button type="button" class="double" aria-pressed="${pad.doubled}" aria-label="Donne doublée" data-action="pad-double">×2</button><button type="button" class="btn primary" data-action="pad-save">Enregistrer</button></div>${removeLink()}`;
+}
+// Announcements are kept as soon as everyone has spoken: a phone put down between two tricks loses nothing.
+function keepBids() {
+  const {game, index, bids, trump} = pad;
+  if (index !== null || bids.includes(null)) return;
+  game.pending = {bids:[...bids], ...(trump ? {trump} : {})};
+  save();
+}
+function recordPad(passed = false) {
+  const values = passed ? null : padValues();
+  if (!passed && !values) return;
+  const {game, index} = pad;
+  const written = pad;
+  const {rounds, pending} = game;
+  const before = totals(game);
+  const round = passed ? passedRound(game) : kindOf(game) === "rikiki"
+    ? {cards:pad.cards, bids:[...pad.bids], tricks:[...pad.tricks], values, ...(pad.trump ? {trump:pad.trump} : {})}
+    : {contract:pad.contract, entries:pad.entries, tricks:byId[pad.contract].target === 0 && pad.entries.length === 2 ? null : pad.tricks, doubled:pad.doubled, rules:{...(pad.rules ?? game.overrides?.[pad.contract])}, values};
+  const dealer = rounds[index]?.dealer;
+  if (dealer != null) round.dealer = dealer;
+  game.rounds = index === null ? [...rounds, round] : rounds.map((kept, at) => at === index ? round : kept);
+  if (index === null) delete game.pending;
+  save();
+  if (dialog.open) dialog.close();
+  pad = null;
+  render();
+  animateScoreChanges(before, totals(game));
+  const screen = page;
+  if (index === null) app.querySelector(".deal")?.classList.add("is-new");
+  const title = app.querySelector(".pad h2");
+  if (title) {
+    title.tabIndex = -1;
+    title.focus({preventScroll:true, focusVisible:false});
+  }
+  tell(index !== null ? "Donne corrigée." : passed ? "Donne passée." : "C’est noté !", {label:"Annuler", run() {
+    // The notebook may have been replaced since, for example by another device.
+    if (data.active !== game && !data.history.includes(game)) return tell("Cette partie a changé entre-temps.");
+    game.rounds = rounds;
+    if (pending) game.pending = pending;
+    else delete game.pending;
+    // Straight back to the deal as it was written, ready to be corrected.
+    pad = index === null ? written : null;
+    parked = null;
+    save();
+    if (page === screen) render();
+  }});
 }
 // A finished game keeps at least one deal.
 const canRemoveRound = game => game === data.active || game.rounds.length > 1;
 function deleteRound(index) {
   const game = page === "archive" ? viewedGame : data.active;
   if (!game?.rounds[index] || !canRemoveRound(game)) return;
-  const {rounds, plan, pending} = game;
+  const {rounds, plan, pending, lineups} = game;
   const screen = page;
   removeRound(game, index);
   save();
-  dialog.close();
+  if (dialog.open) dialog.close();
+  pad = null;
   render();
   tell("Donne supprimée.", {label:"Annuler", run() {
     // The notebook may have been replaced since, for example by another device.
     if (data.active !== game && !data.history.includes(game)) return tell("Cette partie a changé entre-temps.");
-    Object.assign(game, {rounds}, plan && {plan}, pending && {pending});
+    Object.assign(game, {rounds, lineups}, plan && {plan}, pending && {pending});
+    pad = null;
     save();
     if (page === screen) render();
   }});
 }
-function openRikiki(phase, index = null) {
-  const game = page === "archive" ? viewedGame : data.active;
-  if (game?.type !== "rikiki") return;
-  const round = index === null ? null : game.rounds[index];
-  const at = index ?? game.rounds.length;
-  const cards = round?.cards ?? game.plan[at];
-  if ((index !== null && !round) || cards == null || (phase === "tricks" && !game.pending)) return;
-  const blank = game.players.map(() => null);
-  rikiki = {game, index, phase, cards, at, values:null, auto:new Set(),
-    trump:round?.trump ?? game.pending?.trump ?? null,
-    bids:[...(round?.bids ?? game.pending?.bids ?? blank)], tricks:[...(round?.tricks ?? blank)]};
-  renderRikiki();
-  dialog.scrollTop = 0;
+// Seats a player at the table being set up, or frees their place.
+function sit(player) {
+  const most = playerCounts[kindOf(draft)].at(-1);
+  if (draft.players.length >= most) return tell(`La table est complète à ${most} joueurs.`);
+  draft.players.push(player.nickname);
+  draft.playerIds.push(player.id);
 }
-// Tricks always add up to the cards dealt, so fill in every number that is no longer a choice.
-function settleTricks(changed) {
-  const {tricks, cards} = rikiki;
-  rikiki.auto.delete(changed);
-  // At a table of two, one player's tricks always decide the other's.
-  if (tricks.length === 2) rikiki.auto = new Set([1 - changed]);
-  const open = tricks.map((_, seat) => seat).filter(seat => tricks[seat] === null || rikiki.auto.has(seat));
-  const left = cards - tricks.reduce((total, value, seat) => total + (open.includes(seat) ? 0 : value), 0);
-  rikiki.auto = new Set();
-  for (const seat of open) {
-    const forced = left === 0 ? 0 : open.length === 1 && left > 0 ? left : null;
-    tricks[seat] = forced;
-    if (forced !== null) rikiki.auto.add(seat);
-  }
+function leave(seat) {
+  draft.players.splice(seat, 1);
+  draft.playerIds.splice(seat, 1);
+  if (draft.dealer > seat || draft.dealer >= draft.players.length) draft.dealer = Math.max(0, draft.dealer - 1);
 }
-function rikikiPicker(kind, seat, selected, max, target, closed = null) {
-  const action = kind === "bids" ? "rk-bid" : "rk-made";
-  const who = escape(rikiki.game.players[seat]);
-  // A long row of numbers stops being readable past a normal hand; step instead.
-  if (max > 13) {
-    // Step over the number closed to the dealer.
-    const less = (selected ?? 0) - 1 - Number((selected ?? 0) - 1 === closed);
-    const more = (selected ?? -1) + 1 + Number((selected ?? -1) + 1 === closed);
-    return `<div class="stepper">
-    <button aria-label="Un de moins pour ${who}" data-action="${action}" data-step="-1" data-value="${less}" data-seat="${seat}" ${less < 0 ? "disabled" : ""}>−</button>
-    <output>${selected ?? "–"}</output>
-    <button aria-label="Un de plus pour ${who}" data-action="${action}" data-step="1" data-value="${more}" data-seat="${seat}" ${more > max ? "disabled" : ""}>+</button></div>`;
-  }
-  return `<div class="tricks">${Array.from({length:max + 1}, (_, n) => `<button aria-label="${n} pli${plural(n)} pour ${who}${n === closed ? ", interdit au donneur" : ""}" aria-pressed="${n === selected}" class="${n === target ? "target" : ""}${n === closed ? " closed" : ""}" data-action="${action}" data-value="${n}" data-seat="${seat}" ${n === closed ? "disabled" : ""}>${n}</button>`).join("")}</div>`;
+// At a five-player whist table, whoever sits out can leave or give up their chair before the next deal.
+function chairCandidates(query = "") {
+  const game = data.active;
+  const ids = rolesFor(game, game.rounds.length).seats.map(seat => game.playerIds[seat]);
+  const free = (query.trim() ? matchingPlayers(data.roster, query) : [...data.roster].sort((a, b) => a.nickname.localeCompare(b.nickname, "fr-BE")))
+    .filter(player => !ids.includes(player.id));
+  return free.slice(0, 8).map(player => `<button class="pill" type="button" data-action="chair-player" data-value="${escape(player.id)}">${escape(player.nickname)}</button>`).join("");
 }
-function renderRikiki() {
-  const {game, phase, cards, at, bids, tricks} = rikiki;
-  const {dealer, first} = rolesFor(game, at);
-  const sums = totals(game);
-  const count = game.players.length;
-  const order = game.players.map((_, offset) => (first + offset) % count);
-  const sum = list => list.reduce((total, value) => total + (value ?? 0), 0);
-  const filled = list => list.every(value => value !== null);
-  const showBids = phase !== "tricks";
-  const showTricks = phase !== "bids";
-  const hooked = game.hook && filled(bids) && sum(bids) === cards;
-  const tricksDone = filled(tricks) && sum(tricks) === cards;
-  const ready = (!showBids || (filled(bids) && !hooked)) && (!showTricks || tricksDone);
-  rikiki.values = showTricks && ready && filled(bids) ? game.players.map((_, seat) => rikikiPoints(bids[seat], tricks[seat], game.rules)) : null;
-  // Once the others have spoken, tell the dealer which number is closed to them.
-  const others = bids.filter((_, seat) => seat !== dealer);
-  const closed = game.hook && showBids && filled(others) && cards - sum(others) >= 0 ? cards - sum(others) : null;
-  // A number chosen before the others spoke may have become the closed one.
-  // With steppers the others only pass through it, so the dealer's number stays and the message explains.
-  if (closed !== null && bids[dealer] === closed && cards <= 13) bids[dealer] = null;
-  // With a single card, the closed number leaves the dealer only one thing to say.
-  if (closed !== null && cards === 1) bids[dealer] = 1 - closed;
-  const warning = closed === null ? "" : ", ne peut pas dire " + closed;
-  const active = dialog.open ? document.activeElement : null;
-  const focusData = active?.dataset ? {...active.dataset} : null;
-  const scroll = dialog.scrollTop;
-  const title = (phase === "bids" ? "Annonces, donne " : phase === "tricks" ? "Plis de la donne " : "Modifier la donne ") + (at + 1);
-  const problems = [];
-  if (showBids && hooked) problems.push("Le total des annonces ne peut pas être égal au nombre de cartes : le donneur doit changer la sienne.");
-  if (showTricks && sum(tricks) > cards) problems.push("Le total des plis dépasse " + cards + ".");
-  else if (showTricks && filled(tricks) && !tricksDone) problems.push("Le total des plis doit faire " + cards + ".");
-  showDialog(`${dialogHead(title, `${cards} carte${plural(cards)}${cards > 1 ? " chacun" : ""}${!showBids && rikiki.trump ? ", " + trumpLabel(rikiki.trump) : ""}. ${escape(game.players[dealer])} distribue.`, standingStrip(game))}
-    <div class="dialog-main score-entry">
-      ${showBids ? `<fieldset class="trump-row"><legend>Atout</legend><div class="trumps">${trumps.map(([value, label]) => `<button aria-label="${label}" aria-pressed="${rikiki.trump === value}" class="${["♥", "♦"].includes(value) ? "red-suit" : ""}" data-action="rk-trump" data-value="${value}">${value === "none" ? "Sans" : shape({"♥":"heart", "♦":"diamond", "♣":"club", "♠":"spade"}[value])}</button>`).join("")}</div></fieldset>` : ""}
-      <h3 class="${phase === "edit" ? "legend" : "sr-only"}">${phase === "bids" ? "Combien de plis ?" : phase === "tricks" ? "Plis faits" : "Annonces et plis faits"}</h3>
-      ${order.map(seat => `<div class="rikiki-row"><p class="rikiki-name">${avatar(seat)}<strong>${escape(game.players[seat])}</strong><small>${seat === dealer ? "Donneur" + warning : seat === first ? "Parle en premier" : ""}${phase === "tricks" ? (seat === dealer || seat === first ? ", " : "") + "a annoncé " + bids[seat] : ""}</small></p>
-        ${showBids ? (phase === "edit" ? '<small class="rikiki-label">Annonce</small>' : "") + rikikiPicker("bids", seat, bids[seat], cards, null, seat === dealer ? closed : null) : ""}
-        ${showTricks ? (phase === "edit" ? '<small class="rikiki-label">Plis faits</small>' : "") + rikikiPicker("tricks", seat, tricks[seat], cards, bids[seat]) : ""}
-      </div>`).join("")}
-      ${rikiki.index === null || !canRemoveRound(game) ? "" : `<button class="text-action danger" data-action="remove-round" data-value="${rikiki.index}">Supprimer cette donne</button>`}
-    </div>
-    <div class="score-footer">
-      ${problems.map(text => `<p class="error" role="alert">${text}</p>`).join("")}
-      ${rikiki.values ? scorePreview(game, rikiki.index, rikiki.values) : ""}
-      <div class="score-confirm"><p>${showBids ? `<strong>${sum(bids)} annoncé${plural(sum(bids))}</strong>` : ""}${showTricks ? `<strong>${sum(tricks)} pli${plural(sum(tricks))}</strong>` : ""}<span>pour ${cards} carte${plural(cards)}</span></p><button class="btn primary" data-action="rk-confirm" ${ready ? "" : "disabled"}>${icon("check")}${phase === "edit" ? "Enregistrer" : "Valider"}</button></div>
-    </div>`);
-  if (focusData?.action) {
-    const same = Array.from(dialog.querySelectorAll("[data-action]")).find(button =>
-      button.dataset.action === focusData.action && button.dataset.seat === focusData.seat &&
-      (focusData.step ? button.dataset.step === focusData.step : button.dataset.value === focusData.value));
-    if (same && !same.disabled) same.focus({preventScroll:true});
-  }
-  dialog.scrollTop = scroll;
+function openChair() {
+  const game = data.active;
+  const {dead, vacant} = rolesFor(game, game.rounds.length);
+  if (dead === null && !vacant) return;
+  const name = dead === null ? "" : escape(game.players[dead]);
+  showDialog(`${dialogHead(name ? name + " fait le mort" : "Cinquième joueur", name ? "Ses points restent dans la partie." : "Il prend la chaise libre dès la prochaine donne.")}<form id="chair-form">
+    <div class="dialog-main">${name ? `<button class="btn secondary" type="button" data-action="chair-leave">${icon("out")}${name} part, on continue à 4</button>` : ""}
+    <label>${name ? "Ou quelqu’un prend sa place" : "Qui arrive ?"}<input name="nickname" required maxlength="24" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Pseudo du joueur"></label>
+    <div class="pills" id="chair-candidates">${chairCandidates()}</div>
+    <p class="hint">Un nouveau joueur commence à 0. Quelqu’un qui revient retrouve ses points.</p>
+    <p class="error" role="alert" hidden>Ce joueur est déjà à table.</p></div>
+    <div class="dialog-actions"><button type="button" class="btn secondary" data-action="close">Annuler</button><button type="submit" class="btn primary">${name ? "Remplacer" : "Ajouter"}</button></div></form>`);
 }
-function recordRikiki() {
-  const {game, index, phase, cards, bids, tricks, values} = rikiki;
-  const live = page === "board";
-  if (phase === "bids") {
-    game.pending = {bids:[...bids], ...(rikiki.trump ? {trump:rikiki.trump} : {})};
-    save();
-    render();
-    tell("Annonces notées. Bonne donne !");
-    // The tricks come next: keep the window open on them instead of asking for another tap.
-    if (live) openRikiki("tricks");
-    else dialog.close();
-    return;
+function takeChair(nickname = null) {
+  const game = data.active;
+  const {dead, seats, vacant} = rolesFor(game, game.rounds.length);
+  if (dead === null && !vacant) return dialog.close();
+  if (nickname !== null) {
+    const known = findPlayer(data.roster, nickname);
+    if (!nickname || seats.some(seat => game.playerIds[seat] === known?.id || playerKey(game.players[seat]) === playerKey(nickname))) {
+      dialog.querySelector(".error").hidden = false;
+      return;
+    }
   }
-  if (!values) return;
-  const before = totals(game);
-  const round = {cards, bids:[...bids], tricks:[...tricks], values, ...(rikiki.trump ? {trump:rikiki.trump} : {})};
-  const dealer = game.rounds[index]?.dealer;
-  if (dealer != null) round.dealer = dealer;
-  if (index === null) {
-    game.rounds.push(round);
-    delete game.pending;
-  } else game.rounds[index] = round;
+  const {players, playerIds, dealer, rounds, lineups} = game;
+  const roster = [...data.roster];
+  const joining = nickname === null ? null : registerPlayer(data.roster, nickname, data);
+  changeChair(game, dead, joining);
+  // The deal being written down starts over with the new table.
+  pad = parked = null;
   save();
+  dialog.close();
   render();
-  tell(index === null ? "C’est noté !" : "Voilà, c’est corrigé.");
-  // The next deal starts with its announcements: open them without another tap.
-  if (index === null && live && game.rounds.length < game.plan.length) openRikiki("bids");
-  else {
-    dialog.close();
-    animateScoreChanges(before, totals(game));
-  }
+  const left = dead === null ? "" : game.players[dead];
+  tell(!joining ? `${left} quitte la partie, vous continuez à 4.` : left ? `${joining.nickname} remplace ${left}.` : `${joining.nickname} rejoint la partie.`, {label:"Annuler", run() {
+    if (data.active !== game) return tell("Cette partie a changé entre-temps.");
+    Object.assign(game, {players, playerIds, dealer, rounds, lineups});
+    data.roster = roster;
+    pad = parked = null;
+    save();
+    if (page === "board") render();
+  }});
+}
+dialog.addEventListener("input", event => {
+  if (event.target.form?.id !== "chair-form") return;
+  dialog.querySelector(".error").hidden = true;
+  dialog.querySelector("#chair-candidates").innerHTML = chairCandidates(event.target.value);
+});
+function replay(game) {
+  if (!game) return;
+  const seats = present(game);
+  draft = makeDraft(seats.map(seat => game.players[seat]), seats.map(seat => game.playerIds[seat]));
+  draft.type = kindOf(game);
+  // The next player still at the table deals first.
+  let dealer = game.settings?.dealer ?? game.dealer ?? 0;
+  do dealer = (dealer + 1) % game.players.length; while (!seats.includes(dealer));
+  draft.dealer = seats.indexOf(dealer);
+  if (game.settings) draft.rikiki = {...game.settings};
+  actions.start();
 }
 function validNames(names, kind = "whist") {
   return (playerCounts[kind] ?? playerCounts.whist).includes(names?.length) && names.every(name => name.trim()) &&
     new Set(names.map(name => findPlayer(data.roster,name)?.id ?? "name:" + playerKey(name))).size === names.length;
 }
 function makeDraft(names, ids = []) {
-  // An empty table opens on the game played last time.
   const blank = !names;
-  names ??= ["", "", "", ""];
+  names ??= [];
   const players = names.map((name,index) => data.roster.find(player => player.id === ids[index]) ?? findPlayer(data.roster,name));
   return {players:names.map((name,index) => players[index]?.nickname ?? name),playerIds:players.map(player => player?.id ?? null), dealer:0,
     type:blank ? data.lastType ?? "whist" : playerCounts.whist.includes(names.length) ? "whist" : "rikiki"};
-}
-function newDraft(names, ids) {
-  draft = makeDraft(names,ids);
-  swap = null;
-  go("setup");
-}
-function changePlayer(seat) {
-  const contract = byId[score.contract];
-  const existing = score.entries.find(entry => entry.seat === seat);
-  if (existing) {
-    score.entries = score.entries.filter(entry => entry !== existing);
-    if (contract.target === 0 && score.entries.length === 1) score.tricks = score.entries[0].tricks;
-  } else if (contract.players === 1 && !contract.multiple) {
-    score.entries = [{seat, tricks:null}];
-  } else if (score.entries.length < 2) {
-    if (contract.target === 0 && score.entries.length === 1) score.entries[0].tricks = score.tricks;
-    score.entries.push({seat, tricks:null});
-  }
 }
 function animateScoreChanges(before, after) {
   if (reducedMotion.matches || !window.requestAnimationFrame) return;
@@ -1480,34 +1439,14 @@ function celebrateGame() {
   document.body.append(burst);
   setTimeout(() => burst.remove(), 1600);
 }
-function recordScore(passed = false) {
-  const values = passed ? null : scoreValues();
-  if (!passed && !values) return;
-  const {game, index, contract, entries, tricks, doubled} = score;
-  const before = totals(game);
-  const rules = {...(score.rules ?? game.overrides?.[contract])};
-  const round = passed ? passedRound(game)
-    : {contract, entries, tricks:byId[contract].target === 0 && entries.length === 2 ? null : tricks, doubled, rules, values};
-  const dealer = game.rounds[index]?.dealer;
-  if (dealer != null) round.dealer = dealer;
-  if (index === null) game.rounds.push(round);
-  else game.rounds[index] = round;
-  save();
-  dialog.close();
-  render();
-  animateScoreChanges(before, totals(game));
-  const button = app.querySelector(index === null ? '[data-action="add-score"]' : '[data-action="edit-score"][data-value="' + index + '"]');
-  button?.focus({preventScroll:true});
-  if (index === null) button?.scrollIntoView({block:"nearest"});
-  tell(index !== null ? "Voilà, c’est corrigé." : passed ? "Donne passée, le donneur change." : "C’est noté !");
-}
-function launchGame(announce = true) {
+function launchGame() {
   const playerIds = draftPlayerIds().map((id,index) => id ?? registerPlayer(data.roster,draft.players[index],data).id);
   if (draft.type === "rikiki") {
-    const {dealer, min, max, shape, success, trick, miss, hook} = draft.rikiki;
+    const settings = {...rikikiSettings(), dealer:draft.dealer};
+    const {dealer, min, max, shape, success, trick, miss, hook} = settings;
     data.active = {type:"rikiki", players:[...draft.players], playerIds, dealer, rounds:[], scoringVersion:2, overrides:{}, piccolo:false,
-      plan:rikikiPlan(min, max, shape), rules:{success, trick, miss}, hook, settings:{...draft.rikiki}};
-    data.rikikiSettings = {...draft.rikiki};
+      plan:rikikiPlan(min, max, shape), rules:{success, trick, miss}, hook, settings};
+    data.rikikiSettings = {...settings};
   } else data.active = {players:[...draft.players], playerIds, dealer:draft.dealer, rounds:[], scoringVersion:2, overrides:data.overrides, piccolo:data.piccolo};
   data.last = [...draft.players];
   data.lastPlayerIds = [...playerIds];
@@ -1516,7 +1455,6 @@ function launchGame(announce = true) {
   save();
   if (dialog.open) dialog.close();
   go("board");
-  if (announce && data.active.type === "rikiki") openRikiki("bids");
 }
 const undo = (restore, next) => ({label:"Annuler", run() {
   restore();
@@ -1578,7 +1516,7 @@ const followButton = () => document.querySelector('[data-account="follow"]');
 // Draws the screen again and keeps the keyboard focus on the button that changed it.
 function refocus(action, value) {
   render();
-  app.querySelector(`[data-action="${action}"][data-value="${value}"]`)?.focus({preventScroll:true});
+  app.querySelector(`[data-action="${action}"]${value === undefined ? "" : `[data-value="${CSS.escape(value)}"]`}`)?.focus({preventScroll:true});
 }
 function showRules(tab) {
   rulesTab = tab;
@@ -1592,7 +1530,22 @@ app.addEventListener("invalid", event => {
 }, true);
 const actions = {
   home() { draft = null; go("home"); },
-  new(kind) { newDraft(); if (kind) { draft.type = kind; render(); } },
+  new(kind) {
+    draft = makeDraft();
+    if (kind) draft.type = kind;
+    go("setup");
+  },
+  // Same players, same game, same settings: the next player deals first.
+  replay(kind) { replay(lastGame(kind)); },
+  "pick-player"(id) {
+    const seat = draftPlayerIds().indexOf(id);
+    if (seat < 0) sit(data.roster.find(player => player.id === id));
+    else leave(seat);
+    refocus("pick-player", id);
+  },
+  "drop-name"(name) { leave(draft.players.indexOf(name)); render(); },
+  "next-dealer"() { draft.dealer = (draft.dealer + 1) % draft.players.length; refocus("next-dealer"); },
+  "rikiki-options"() { go("rikiki"); },
   resume() { go("board"); },
   history() { go("history"); },
   "view-game"(id) { viewedGame = data.history.find(game => game.id === id); go("archive"); },
@@ -1609,45 +1562,34 @@ const actions = {
   "game-menu"() {
     const finished = page === "archive";
     // The follow link belongs to the signed-in account; its button lives with the account controls.
+    const roles = finished || data.active.type === "rikiki" ? null : rolesFor(data.active, data.active.rounds.length);
     openMenu("Options", finished ? [["delete-game", "Supprimer la partie", true]] : [
+      roles && roles.dead !== null && ["chair", escape(data.active.players[roles.dead]) + " fait le mort : départ ou remplacement"],
+      roles?.vacant && ["chair", "Ajouter un cinquième joueur"],
       followButton() && ["follow-link", "Lien de suivi en direct"],
       data.active.type === "rikiki" ? null : ["rules", "Barème"], ["help", "Comment jouer"],
-      data.active.pending && data.active.rounds.length && ["finish", "Terminer sans jouer cette donne"],
+      data.active.rounds.length && ["finish", data.active.pending ? "Terminer sans jouer cette donne" : "Terminer la partie"],
       ["cancel-game", "Annuler la partie", true]]);
   },
   "player-menu"() { openMenu("Options", [["edit-player", "Modifier le pseudo"], ["delete-player", "Supprimer le joueur", true]]); },
+  chair() { openChair(); },
+  "chair-leave"() { takeChair(); },
+  "chair-player"(id) { takeChair(data.roster.find(player => player.id === id).nickname); },
   "follow-link"() { followButton()?.click(); },
   rules() { if (dialog.open) dialog.close(); if (page !== "rules") fromRules = page; go("rules"); },
   help() { if (dialog.open) dialog.close(); if (page !== "help") fromHelp = page; go("help"); },
-  "help-back"() { go(["setup", "rikiki", "table"].includes(fromHelp) && !draft ? "home" : fromHelp === "archive" && !viewedGame ? "history" : fromHelp); },
-  "rk-trump"(value) { rikiki.trump = rikiki.trump === value ? null : value; renderRikiki(); },
+  "help-back"() { go(["setup", "rikiki"].includes(fromHelp) && !draft ? "home" : fromHelp === "archive" && !viewedGame ? "history" : fromHelp); },
   "rules-back"() { go(fromRules); },
   "reset-rules"() { ask("Rétablir le barème ?", "Les nouvelles parties utiliseront le barème par défaut.", "confirm-reset", "Rétablir"); },
   "confirm-reset"() { data.overrides = {}; data.piccolo = false; save(); dialog.close(); render(); tell("Barème rétabli."); },
-  setup() { swap = null; go("setup"); },
-  dealer(value) { draft.dealer = Number(value); window.history.replaceState({draft}, ""); render(); app.querySelector('[data-action="dealer"][data-value="' + value + '"]')?.focus(); },
-  swap(value) {
-    const seat = Number(value);
-    if (swap === null) swap = seat;
-    else {
-      if (swap !== seat) {
-        [draft.players[swap], draft.players[seat]] = [draft.players[seat], draft.players[swap]];
-        [draft.playerIds[swap], draft.playerIds[seat]] = [draft.playerIds[seat], draft.playerIds[swap]];
-      }
-      swap = null;
-    }
-    window.history.replaceState({draft}, "");
-    render();
-    app.querySelector('[data-action="swap"][data-value="' + value + '"]')?.focus();
-  },
+  setup() { go("setup"); },
   start() {
     if (data.active) ask("Remplacer la partie en cours ?", "Cette action efface les donnes de la partie en cours. Tu pourras annuler juste après.", "confirm-start", "Remplacer et lancer");
     else launchGame();
   },
   "confirm-start"() {
     const before = {active:data.active, last:data.last, lastPlayerIds:data.lastPlayerIds, lastType:data.lastType, rikikiSettings:data.rikikiSettings};
-    // An open window would cover the message, so the first announcements wait for a tap here.
-    launchGame(false);
+    launchGame();
     tell("Partie remplacée.", undo(() => { Object.assign(data, before); }, "board"));
   },
   groups() { go("groups"); },
@@ -1683,28 +1625,17 @@ const actions = {
     go("players");
     tell("Le répertoire est vide.", undo(() => { data.roster = before; }, "players"));
   },
-  "select-player"(id,seat) {
-    const index = Number(seat);
-    const player = data.roster.find(item => item.id === id);
-    draft.players[index] = player.nickname;
-    draft.playerIds[index] = player.id;
-    const input = app.querySelector('[name="player' + index + '"]');
-    input.value = player.nickname;
-    app.querySelector("#player-suggestions-" + index).hidden = true;
-    input.setAttribute("aria-expanded","false");
-    input.focus({preventScroll:true});
-  },
   "use-group"(value) {
     const group = data.groups[Number(value)];
+    // On the way to a game, the group plays that game when its size allows it.
+    const kind = page === "setup" && playerCounts[kindOf(draft)].includes(group.players.length) ? kindOf(draft) : groupKind(group);
     draft = makeDraft(group.players, group.playerIds);
-    draft.type = groupKind(group);
-    swap = null;
+    draft.type = kind;
     go("setup");
   },
   "last-group"() {
     draft = makeDraft(data.last, data.lastPlayerIds);
     draft.type = data.lastType ?? draft.type;
-    swap = null;
     go("setup");
   },
   "delete-group"(value) {
@@ -1722,42 +1653,66 @@ const actions = {
       <div class="dialog-main"><label>Nom du groupe<input name="group" required maxlength="32" autofocus placeholder="Ex. La table du vendredi" value="${escape(current)}"></label><p class="error" hidden>Choisis un nom de groupe différent.</p></div>
       <div class="dialog-actions"><button class="btn secondary" data-action="close" type="button">Annuler</button><button class="btn primary" type="submit">Enregistrer</button></div></form>`);
   },
-  "add-score"() { openScore(); },
-  "rk-bids"() { openRikiki("bids"); },
-  "rk-tricks"() { openRikiki("tricks"); },
-  "rk-edit"(value) { openRikiki("edit", Number(value)); },
-  "rk-bid"(value, seat) { rikiki.bids[Number(seat)] = Number(value); renderRikiki(); },
-  "rk-made"(value, seat) {
-    rikiki.tricks[Number(seat)] = Number(value);
-    settleTricks(Number(seat));
-    renderRikiki();
+  "edit-round"(value) {
+    const game = page === "archive" ? viewedGame : data.active;
+    if (!game?.rounds[Number(value)]) return;
+    if (pad?.game === game && pad.index === null) parked = pad;
+    pad = newPad(game, Number(value));
+    drawPad();
   },
-  "rk-confirm"() { recordRikiki(); },
-  "edit-score"(value) { openScore(Number(value)); },
+  "pad-close"() {
+    if (dialog.open) dialog.close();
+    pad = null;
+    if (page === "board") drawPad();
+  },
+  "pad-trump"(value) {
+    pad.trump = pad.trump === value ? null : value;
+    keepBids();
+    drawPad("pad-trump", value);
+  },
+  "pad-turn"(value, seat) { pad.seat = Number(seat); drawPad(); },
+  "pad-bids"() { pad.phase = "bids"; pad.seat = speakingOrder(pad.game, pad.at)[0]; drawPad(); },
+  "pad-number"(value) {
+    const number = Number(value);
+    const {game, at, cards, seat} = pad;
+    if (kindOf(game) === "whist") pad.tricks = number;
+    else {
+      const order = speakingOrder(game, at);
+      if (pad.phase === "bids") {
+        pad.bids = placeBid(game, at, pad.bids, cards, seat, number);
+        if (!pad.bids.includes(null)) {
+          keepBids();
+          pad.phase = "tricks";
+        } else delete game.pending;
+      } else Object.assign(pad, placeTricks(pad.tricks, pad.auto, cards, seat, number));
+      // On to the next player who has not answered yet.
+      const next = order.find(who => (pad.phase === "bids" ? pad.bids : pad.tricks)[who] === null);
+      if (next === undefined) pad.phase = "sum";
+      else pad.seat = next;
+    }
+    drawPad();
+  },
+  "pad-fix"(value, seat) { pad.seat = Number(seat); pad.phase = "fix"; drawPad(); },
+  "fix-bid"(value, seat) { pad.bids = pad.bids.map((bid, who) => who === pad.seat ? Number(value) : bid); keepBids(); drawPad("fix-bid", value, seat); },
+  "fix-made"(value, seat) { Object.assign(pad, placeTricks(pad.tricks, pad.auto, pad.cards, pad.seat, Number(value))); drawPad("fix-made", value, seat); },
+  "pad-sum"() { pad.phase = "sum"; drawPad(); },
+  "pad-taker"(value, seat) {
+    const who = Number(seat);
+    // A third player takes the place of the first one chosen.
+    pad.entries = pad.entries.some(entry => entry.seat === who) ? pad.entries.filter(entry => entry.seat !== who) : [...pad.entries.slice(-1), {seat:who, tricks:null}];
+    drawPad("pad-taker", undefined, seat);
+  },
+  "pad-contract"(value) { Object.assign(pad, {contract:value, tricks:null, rules:pad.index !== null && pad.game.rounds[pad.index].contract === value ? {...pad.game.rounds[pad.index].rules} : null}); drawPad(); },
+  "pad-contracts"() { Object.assign(pad, {contract:null, tricks:null}); actions["pad-result"](); },
+  "pad-result"() { pad.tricks = null; pad.entries = pad.entries.map(({seat}) => ({seat, tricks:null})); drawPad(); },
+  "pad-won"(value, seat) {
+    pad.entries = pad.entries.map(entry => entry.seat === Number(seat) ? {...entry, won:value === "1"} : entry);
+    drawPad("pad-won", value, seat);
+  },
+  "pad-double"() { pad.doubled = !pad.doubled; drawPad("pad-double"); },
+  "pad-pass"() { recordPad(true); },
+  "pad-save"() { recordPad(); },
   close() { dialog.close(); },
-  mode(value) {
-    if (value === score.mode) return;
-    Object.assign(score, {mode:value, contract:null, entries:[], tricks:null, rules:null});
-    renderScore();
-  },
-  contract(value) {
-    if (value === score.contract) return;
-    Object.assign(score, {contract:value, entries:[], tricks:null, rules:null});
-    renderScore();
-  },
-  player(value) { changePlayer(Number(value)); renderScore(); },
-  outcome(value, seat) {
-    score.entries.find(entry => entry.seat === Number(seat)).won = value === "1";
-    renderScore();
-  },
-  tricks(value, seat) {
-    if (seat === "all") score.tricks = Number(value);
-    else score.entries.find(entry => entry.seat === Number(seat)).tricks = Number(value);
-    renderScore();
-  },
-  double(value) { score.doubled = value === "1"; renderScore(); },
-  "confirm-score"() { recordScore(); },
-  "pass-deal"() { recordScore(true); },
   "remove-round"(value) { deleteRound(Number(value)); },
   "cancel-game"() {
     ask("Annuler la partie ?", "Cette partie et ses scores seront effacés.", "confirm-cancel-game", "Oui, annuler la partie", "Garder la partie");
@@ -1788,22 +1743,13 @@ const actions = {
     }
     pendingImport = null;
     draft = null;
-    score = null;
+    pad = null;
     save();
     dialog.close();
     go("home");
     tell("Carnet importé.", undo(() => { data = before; }, "home"));
   },
-  // Same players, same game, same settings: straight back to the names to start again.
-  rematch() {
-    const game = viewedGame;
-    if (!game) return;
-    draft = makeDraft(game.players, game.playerIds);
-    draft.type = game.type ?? "whist";
-    if (game.settings) draft.rikiki = {...game.settings, dealer:(game.settings.dealer + 1) % game.players.length};
-    swap = null;
-    go("setup");
-  },
+  rematch() { if (viewedGame) replay(viewedGame); },
   "delete-game"() {
     ask("Supprimer cette partie ?", "Elle sera retirée de l’historique, des fiches joueurs et des classements. Cette action est définitive.", "confirm-delete-game", "Supprimer la partie", "Garder la partie");
   },
@@ -1840,88 +1786,10 @@ document.addEventListener("click", event => {
   actions[control.dataset.action]?.(control.dataset.value, control.dataset.seat);
 });
 
-const compactSetup = window.matchMedia("(max-width:650px)");
-let playerFocusTimer;
-function keepPlayerInputVisible() {
-  if (!compactSetup.matches || !document.activeElement?.matches(".player-name")) return;
-  clearTimeout(playerFocusTimer);
-  playerFocusTimer = setTimeout(() => {
-    const input = document.activeElement;
-    if (!compactSetup.matches || !input?.matches(".player-name")) return;
-
-    // Put the player's card at the top of what the keyboard leaves visible,
-    // so the suggestions under the field are never hidden behind the keys.
-    const offset = window.visualViewport?.offsetTop ?? 0;
-    const top = (input.closest(".player-input") ?? input).getBoundingClientRect().top - offset;
-    if (top >= 6 && top <= 28) return;
-    window.scrollBy(0, top - 10);
-  }, 90);
-}
-app.addEventListener("focusin", keepPlayerInputVisible);
-app.addEventListener("focusin", event => {
-  if (event.target.matches(".player-name")) updateSuggestions(event.target);
-});
-function dismissSuggestionsOutside(target) {
-  for (const list of app.querySelectorAll(".player-suggestions:not([hidden])")) {
-    if (list.parentElement.contains(target)) continue;
-    list.hidden = true;
-    list.parentElement.querySelector(".player-name").setAttribute("aria-expanded","false");
-  }
-}
-document.addEventListener("focusin", event => dismissSuggestionsOutside(event.target));
-document.addEventListener("pointerdown", event => {
-  // On touch screens a button tap can blur the field before the click arrives.
-  if (event.button === 0 && event.target.closest(".player-suggestions button")) event.preventDefault();
-  dismissSuggestionsOutside(event.target);
-});
-window.visualViewport?.addEventListener("resize", keepPlayerInputVisible);
-window.addEventListener("resize", keepPlayerInputVisible);
-app.addEventListener("keydown", event => {
-  const input = event.target;
-  const option = input.closest(".player-suggestions button");
-  if (option && ["ArrowDown","ArrowUp","Escape"].includes(event.key)) {
-    event.preventDefault();
-    const list = option.parentElement;
-    if (event.key === "Escape") {
-      const field = list.parentElement.querySelector(".player-name");
-      field.focus();
-      list.hidden = true;
-      field.setAttribute("aria-expanded","false");
-    } else {
-      const options = [...list.querySelectorAll("button")];
-      const next = options.indexOf(option) + (event.key === "ArrowDown" ? 1 : -1);
-      options[(next + options.length) % options.length].focus();
-    }
-    return;
-  }
-  if (input.matches(".player-name")) {
-    const list = app.querySelector("#player-suggestions-" + input.name.slice(6));
-    if (event.key === "Escape") { list.hidden = true; input.setAttribute("aria-expanded","false"); return; }
-    if (event.key === "ArrowDown" && !list.hidden) {
-      event.preventDefault();
-      list.querySelector("button")?.focus();
-      return;
-    }
-  }
-  if (!compactSetup.matches || event.key !== "Enter" || event.isComposing || !input.matches(".player-name")) return;
-  event.preventDefault();
-
-  const form = input.form;
-  const index = Number(input.name.slice("player".length));
-  const next = form.elements.namedItem("player" + (index + 1));
-  if (next) next.focus({preventScroll:true});
-  else form.requestSubmit();
-});
 app.addEventListener("input", event => {
   if (event.target.id === "roster-search") {
     app.querySelector("#roster-list").innerHTML = playerCards(event.target.value);
     return;
-  }
-  if (event.target.form?.id === "setup-form" && event.target.name.startsWith("player")) {
-    draft.players[Number(event.target.name.slice(6))] = event.target.value;
-    draft.playerIds[Number(event.target.name.slice(6))] = null;
-    app.querySelector("#setup-error").hidden = true;
-    updateSuggestions(event.target);
   }
 });
 // Keep the rikiki settings as they are typed, so reading the rules or going back does not lose them.
@@ -1945,24 +1813,6 @@ app.addEventListener("change", event => {
     app.querySelector("#stats-contract").focus({preventScroll:true});
     return;
   }
-  if (event.target.form?.id === "setup-form" && ["size", "game"].includes(event.target.name)) {
-    const field = event.target.name;
-    if (field === "game") draft.type = event.target.value;
-    const sizes = playerCounts[draft.type ?? "whist"];
-    const count = field === "size" ? Number(event.target.value) : sizes.includes(draft.players.length) ? draft.players.length : 4;
-    // Names taken off the end come back if the table grows again.
-    draft.spare ??= [];
-    while (draft.players.length > count) draft.spare.push([draft.players.pop(), draft.playerIds.pop()]);
-    while (draft.players.length < count) {
-      const [name, id] = draft.spare.pop() ?? ["", null];
-      draft.players.push(name);
-      draft.playerIds.push(id);
-    }
-    if (draft.dealer >= count) draft.dealer = 0;
-    render();
-    app.querySelector('[name="' + field + '"]:checked').focus();
-    return;
-  }
   if (event.target.id !== "piccolo") return;
   app.querySelectorAll(".piccolo-row input").forEach(input => {
     input.disabled = !event.target.checked;
@@ -1972,30 +1822,17 @@ document.addEventListener("submit", event => {
   const form = event.target;
   const fields = new FormData(form);
   switch (form.id) {
-    case "setup-form": {
-      event.preventDefault();
-      const names = draft.players.map((_, index) => fields.get("player" + index).trim());
-      if (!validNames(names, draft.type)) {
-        app.querySelector("#setup-error").hidden = false;
-        return;
-      }
-      draft.players = names;
-      draft.playerIds = draftPlayerIds(names);
-      draft.players = names.map((name,index) => data.roster.find(player => player.id === draft.playerIds[index])?.nickname ?? name);
-      go(draft.type === "rikiki" ? "rikiki" : "table");
-      break;
-    }
     case "rikiki-form": {
       event.preventDefault();
       const number = name => Number(fields.get(name));
-      const settings = {dealer:number("dealer"), min:number("min"), max:number("max"), shape:fields.get("shape"),
+      const settings = {min:number("min"), max:number("max"), shape:fields.get("shape"),
         success:number("success"), trick:number("trick"), miss:number("miss"), hook:fields.has("hook")};
       draft.rikiki = settings;
       if (settings.min > settings.max) {
         app.querySelector("#rikiki-error").hidden = false;
         return;
       }
-      actions.start();
+      go("setup");
       break;
     }
     case "rules-form": {
@@ -2028,7 +1865,7 @@ document.addEventListener("submit", event => {
         form.querySelector(".error").hidden = false;
         return;
       }
-      if (!id) registerPlayer(data.roster,nickname,data);
+      const added = id ? null : registerPlayer(data.roster,nickname,data);
       if (id) {
         const relabel = (names,ids) => names.map((name,index) => ids?.[index] === id ? nickname : name);
         if (data.active) data.active.players = relabel(data.active.players,data.active.playerIds);
@@ -2037,8 +1874,18 @@ document.addEventListener("submit", event => {
       }
       save();
       dialog.close();
+      if (added && page === "setup") {
+        sit(added);
+        render();
+        break;
+      }
       go("players");
       tell(id ? "Pseudo mis à jour." : "Joueur enregistré.");
+      break;
+    }
+    case "chair-form": {
+      event.preventDefault();
+      takeChair(fields.get("nickname").trim());
       break;
     }
     case "group-form": {
@@ -2107,7 +1954,6 @@ async function refreshCloud() {
   await cloud.load();
   if (!replaced) return;
   if (dialog.open) dialog.close();
-  score = null;
   openPath();
   tell("Carnet mis à jour depuis un autre appareil.");
 }
@@ -2142,7 +1988,6 @@ if (viewer) {
     void cloud.load({remote}).then(() => {
       if (!replaced) return;
       if (dialog.open) dialog.close();
-      score = null;
       openPath();
       tell("Carnet mis à jour depuis un autre appareil.");
     });
