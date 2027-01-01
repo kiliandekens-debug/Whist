@@ -230,6 +230,11 @@ function render() {
   document.body.dataset.game = ["board", "watch"].includes(page) ? kindOf(data.active ?? data.history[0]) : page === "archive" ? kindOf(viewedGame)
     : ["setup", "rikiki"].includes(page) ? kindOf(draft) : page === "statistics" && statsContract === "rikiki" ? "rikiki" : "whist";
   document.body.dataset.page = page;
+  // The iPhone app carries the colour at the top of a screen behind the clock, and the last one of the home screen behind the tabs.
+  const painted = app.querySelector(".screen.field,.screen.play,.screen > .field:first-child");
+  document.body.toggleAttribute("data-painted", !!painted);
+  document.querySelector(".status-bar-fill").dataset.kind = painted?.dataset.kind ?? "";
+  document.querySelector(".tabbar").dataset.kind = page === "home" ? app.querySelector(".home-panel:last-child")?.dataset.kind ?? "" : "";
   // A message never covers the keys of the deal being written down.
   const keys = app.querySelector(".play > .pad");
   toast.style.bottom = keys ? keys.offsetHeight + 12 + "px" : "";

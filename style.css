@@ -65,11 +65,22 @@ svg {width:22px;height:22px;flex:none}
   }
 }
 
-/* The iPhone app has no display-mode, but its page also runs under the clock. */
+/* The iPhone app runs from edge to edge: the colour of a screen goes up behind the clock and the
+   Dynamic Island, and only the content starts below them. */
+:root[data-native] #app:has(> .screen) {padding-top:0}
+:root[data-native] :is(.screen,.screen > .field:first-child) {padding-top:env(safe-area-inset-top)}
+:root[data-native] .screen:has(> .field:first-child) {padding-top:0}
+:root[data-native] :is(.screen.field,.screen.play,.screen > .field:first-child) > .art {top:calc(env(safe-area-inset-top) - 30px)}
+/* Once a page scrolls, its content passes under a plain strip so the clock stays readable. */
 :root[data-native] .status-bar-fill {
   display:block;position:fixed;inset:0 0 auto;z-index:6;
   height:env(safe-area-inset-top);background:var(--bg);pointer-events:none;
 }
+:root[data-native] [data-painted] > .status-bar-fill {background:var(--field)}
+:root[data-native]:not([data-scrolled]) [data-painted] > .status-bar-fill {opacity:0}
+:root[data-native] [data-page="home"] .tabbar {border-color:var(--well);background:var(--field)}
+:root[data-native] [data-page="home"] .tabbar a {color:var(--on-field-soft)}
+:root[data-native] [data-page="home"] .tabbar [aria-current="page"] {color:var(--accent)}
 
 /* Layout */
 .screen {flex:1;display:flex;flex-direction:column;min-width:0}
