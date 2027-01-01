@@ -7,6 +7,15 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.24.0 — 2027-01-01
+
+### Ajouté
+- « Revenir en arrière », dans le carnet partagé : la personne qui le gère retrouve une version récente après une erreur. Les copies se font toutes seules.
+
+### Corrigé
+- Un carnet reçu d’ailleurs (carnet partagé, lien de suivi, sauvegarde importée) est vérifié avant d’être affiché.
+- Le site n’exécute plus que ses propres scripts et ceux des services de connexion.
+
 ## 1.23.0 — 2027-01-01
 
 ### Ajouté

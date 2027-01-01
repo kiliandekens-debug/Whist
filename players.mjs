@@ -51,6 +51,30 @@ export function renamePlayer(roster, id, nickname) {
   return true;
 }
 
+const names = value => Array.isArray(value) && value.every(name => typeof name === "string");
+export const validGame = game => names(game?.players) && Array.isArray(game.rounds) && game.rounds.every(round => Array.isArray(round?.values));
+
+// A notebook also comes from other people: a shared notebook, a follow link, a backup file.
+// Only names and identifiers are free text, escaped wherever they are shown. Everything else is a
+// number or a code, so a text with markup in it has no place there. What cannot be read is left out.
+const freeText = new Set(["id", "name", "nickname", "players", "playerIds", "aliases", "last", "lastPlayerIds"]);
+function plain(value, key) {
+  if (typeof value === "string") return !freeText.has(key) && /[<>&"'`]/.test(value) ? null : value;
+  if (Array.isArray(value)) return value.map(item => plain(item, key));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, plain(item, name)]));
+  return value;
+}
+export function cleanNotebook(snapshot) {
+  const state = plain(snapshot ?? {}, "");
+  const list = (name, valid) => { if (name in state) state[name] = Array.isArray(state[name]) ? state[name].filter(valid) : []; };
+  list("history", validGame);
+  list("groups", group => typeof group?.name === "string" && names(group.players));
+  list("roster", player => typeof player?.id === "string" && typeof player.nickname === "string" && (player.aliases == null || names(player.aliases)));
+  if (state.active && !validGame(state.active)) state.active = null;
+  if (state.last && !names(state.last)) state.last = null;
+  return state;
+}
+
 // Keep historical identities separate from the editable directory.
 export function migratePlayers(state) {
   const roster = (state.rosterVersion === 2 ? state.roster ?? [] : [])

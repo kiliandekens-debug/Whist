@@ -1,6 +1,6 @@
 import {createCloudStore, canonical} from "./cloud.mjs";
 import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints, speakingOrder, closedBid, placeBid, placeTricks, changeChair} from "./score.mjs";
-import {playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
+import {cleanNotebook, validGame, playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
 
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#dialog");
@@ -17,7 +17,7 @@ if (!viewer) try {
 const {_supabase: syncMeta, ...savedGame} = saved;
 let data = normalize(viewer ? watched(window.whistViewer?.state) : savedGame);
 function normalize(snapshot) {
-  const state = {...defaults, ...snapshot};
+  const state = {...defaults, ...cleanNotebook(snapshot)};
   if (state.active && !state.active.scoringVersion) {
     state.active = {...state.active, scoringVersion:1, overrides:state.overrides, piccolo:false};
   }
@@ -302,7 +302,7 @@ function home() {
       const sums = totals(game);
       const ranks = ranksFor(sums);
       const round = game.rounds.length + 1;
-      const note = kind === "whist" ? `Tour ${round}` : round > game.plan.length ? "Toutes les donnes sont jouées" : `Donne ${round} sur ${game.plan.length}, ${game.plan[round - 1]} carte${plural(game.plan[round - 1])}`;
+      const note = kind === "whist" ? `Tour ${round}` : round > game.plan.length ? "Toutes les donnes sont jouées" : `Donne ${round} sur ${escape(game.plan.length)}, ${escape(game.plan[round - 1])} carte${plural(game.plan[round - 1])}`;
       body = `<p class="field-note">${note}</p>
         <ol class="home-scores${game.players.length > 5 ? " is-long" : ""}" role="list" aria-label="Scores de la partie">${standing(sums).map(seat => `<li class="${game.rounds.length && ranks[seat] === 1 ? "is-first" : ""}">${avatar(seat)}<span>${escape(game.players[seat])}</span><strong>${signed(sums[seat])}</strong></li>`).join("")}</ol>
         <div class="field-actions"><button class="btn primary" data-action="resume">Continuer</button><button class="btn on-field" data-action="new" data-value="${kind}">Nouvelle</button></div>`;
@@ -400,7 +400,7 @@ function liveNote(game, seat, roles) {
   if (kindOf(game) === "whist") return seat === roles?.dead ? '<span class="live-note">mort</span>' : roles && !roles.seats.includes(seat) ? '<span class="live-note">parti</span>' : now?.entries.some(entry => entry.seat === seat) ? chip("prend") : '<span class="live-note"></span>';
   const bid = (now?.bids ?? game.pending?.bids)?.[seat];
   const made = now?.tricks[seat];
-  return bid == null ? '<span class="live-note"></span>' : chip(made == null ? (game.players.length > 5 ? "" : "dit ") + bid : made + "/" + bid);
+  return bid == null ? '<span class="live-note"></span>' : chip(escape(made == null ? (game.players.length > 5 ? "" : "dit ") + bid : made + "/" + bid));
 }
 function scoreHead(game, seat, points, rank, roles) {
   const name = escape(game.players[seat]);
@@ -427,11 +427,11 @@ function gameView(game, finished) {
   const roles = finished || complete ? null : rolesFor(game, played);
   const winners = game.players.filter((_, index) => ranks[index] === 1).map(escape);
   const heading = finished ? (winners.length > 3 ? "Égalité à " + winners.length : new Intl.ListFormat("fr").format(winners) + (winners.length > 1 ? " gagnent !" : " gagne !"))
-    : complete ? "Partie complète" : rikikiGame ? `Donne ${played + 1} sur ${game.plan.length}` : "Tour " + (played + 1);
+    : complete ? "Partie complète" : rikikiGame ? `Donne ${played + 1} sur ${escape(game.plan.length)}` : "Tour " + (played + 1);
   const cards = rikikiGame ? game.plan[played] : null;
   const trump = pad?.game === game && pad.index === null ? pad.trump : game.pending?.trump;
   const note = finished ? gameNames[kind] + ", " + formatDate(game.finished) : complete ? "Toutes les donnes sont jouées"
-    : (rikikiGame ? cards + " carte" + plural(cards) + (trump ? ", " + trumpLabel(trump) : "") + ". " : "") + escape(game.players[roles.dealer]) + " distribue";
+    : (rikikiGame ? escape(cards + " carte" + plural(cards) + (trump ? ", " + trumpLabel(trump) : "") + ". ") : "") + escape(game.players[roles.dealer]) + " distribue";
   const live = '<span class="live-badge"><i aria-hidden="true"></i>En direct</span>';
   const menu = roundButton("game-menu", "Options de la partie", "more");
   const title = `<h1>${heading}</h1><p class="field-note">${note}</p>`;
@@ -845,7 +845,7 @@ function dealList(game) {
       if (!rikikiGame && seat === dead) return '<span class="is-dead"><small>mort</small></span>';
       if (!seats.includes(seat)) return '<span class="is-dead"><small aria-label="absent">·</small></span>';
       const taker = !rikikiGame && round.entries.some(entry => entry.seat === seat);
-      return `<span class="${color(round.values[seat])}${taker ? " is-taker" : ""}"><b>${signed(round.values[seat])}</b>${rikikiGame ? `<small>${round.tricks[seat]}/${round.bids[seat]}</small>` : ""}</span>`;
+      return `<span class="${color(round.values[seat])}${taker ? " is-taker" : ""}"><b>${signed(round.values[seat])}</b>${rikikiGame ? `<small>${escape(round.tricks[seat] + "/" + round.bids[seat])}</small>` : ""}</span>`;
     };
     const inner = `<span class="deal-name"><strong>${escape(title)}</strong><small>${escape(note)}</small></span>${order.map(value).join("")}`;
     return `<li>${viewer ? `<div class="deal">${inner}</div>`
@@ -1106,7 +1106,7 @@ const ruleValue = (contract, field) => data.overrides[contract.id]?.[field] ?? c
 function ruleInput(items, fields, sign, label) {
   const name = items.map(item => item.id).join(",") + ":" + fields.join(",");
   const disabled = items[0].id === "piccolo" && !data.piccolo ? "disabled" : "";
-  return `<label class="rule-input"><span aria-hidden="true">${sign}</span><input aria-label="${label}" type="number" min="0" max="9999" step="1" inputmode="numeric" required ${disabled} name="${name}" value="${ruleValue(items[0], fields[0])}"></label>`;
+  return `<label class="rule-input"><span aria-hidden="true">${sign}</span><input aria-label="${label}" type="number" min="0" max="9999" step="1" inputmode="numeric" required ${disabled} name="${name}" value="${escape(ruleValue(items[0], fields[0]))}"></label>`;
 }
 function ruleRow(contract) {
   const {label, target, bonus, id} = contract;
@@ -1530,7 +1530,6 @@ function openBackup() {
     <p class="hint">L’import remplace tout le carnet actuel. Tu pourras annuler juste après.</p>
     <p class="error" id="import-error" role="alert" hidden>Ce fichier n’est pas une sauvegarde du carnet.</p></div>`);
 }
-const validGame = game => Array.isArray(game?.players) && Array.isArray(game.rounds) && game.rounds.every(round => Array.isArray(round?.values));
 dialog.addEventListener("change", async event => {
   if (event.target.id !== "import-file" || !event.target.files[0]) return;
   let snapshot = null;
