@@ -7,6 +7,12 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.26.1 — 2027-01-01
+
+### Modifié
+- Contre l’app, pendant les annonces : les quatre joueurs sont alignés dans l’ordre de parole, du premier au dernier. Une phrase dit qui donne et quand tu parles, et le donneur porte le mot « donne ».
+- Pendant les plis, un numéro sur chaque joueur montre l’ordre dans lequel on joue.
+
 ## 1.26.0 — 2027-01-01
 
 ### Ajouté
