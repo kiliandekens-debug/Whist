@@ -1,4 +1,4 @@
-// The iPhone app calls from its own address. Every request still needs the owner's session.
+// The iPhone app calls from its own address. Every request still needs a member's session.
 const appOrigin = "capacitor://localhost";
 
 export default {
@@ -15,8 +15,11 @@ export default {
     const authorization = request.headers.get("Authorization");
     if (!authorization?.startsWith("Bearer ")) return Response.json({error:"unauthorized"},{status:401,headers});
     if (!process.env.SUPABASE_URL) return Response.json({error:"unavailable"},{status:503,headers});
+    const asked = new URL(request.url).searchParams;
+    const query = new URLSearchParams();
+    for (const name of ["notebook","since"]) if (asked.has(name)) query.set(name, asked.get(name));
     try {
-      const response = await fetch(process.env.SUPABASE_URL + "/functions/v1/whist-state", {
+      const response = await fetch(process.env.SUPABASE_URL + "/functions/v1/whist-state" + (query.size ? "?" + query : ""), {
         method:request.method,
         headers:{Authorization:authorization,"Content-Type":"application/json",
           "X-Whist-Environment":process.env.VERCEL_ENV === "production" ? "production" : "preview"},

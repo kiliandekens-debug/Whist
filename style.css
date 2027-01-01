@@ -137,7 +137,7 @@ body:is([data-page="history"],[data-page="statistics"],[data-page="players"],[da
 .secondary {background:var(--soft);color:var(--ink)}
 .on-field {background:var(--well);color:var(--on-field)}
 .btn:disabled {background:var(--soft);color:var(--muted)}
-.btn[data-action^="confirm-cancel"],.btn[data-action^="confirm-delete"],.btn[data-action="confirm-clear-players"] {background:#bf321e;color:#fff}
+.btn.danger,.btn[data-action^="confirm-cancel"],.btn[data-action^="confirm-delete"],.btn[data-action="confirm-clear-players"] {background:#bf321e;color:#fff}
 .quiet,.pill,.theme-toggle {
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:6px 16px;border:0;border-radius:22px;
   background:var(--soft);color:var(--ink);font-size:15px;font-weight:600;
@@ -248,6 +248,8 @@ option {background:var(--bg);color:var(--ink)}
 .home-panel > .wrap {flex:1;gap:0;padding-block:12px 24px}
 .home-panel .art {width:340px;height:340px;top:-30px;right:-90px}
 .home-panel .field-bar {justify-content:flex-end}
+.home-panel .field-bar .pill {min-width:0;margin-right:auto}
+.home-panel .field-bar .pill span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .home-body {display:flex;flex-direction:column;justify-content:flex-end;gap:16px;flex:1}
 .home-panel :is(h1,h2) {font-size:58px;font-weight:800;line-height:.92;letter-spacing:-.02em}
 .home-scores {display:grid;gap:8px 28px}
@@ -517,6 +519,15 @@ body:has(dialog[open]) {overflow:hidden}
 .menu strong {font-weight:600}
 .dialog-actions {display:flex;flex-wrap:wrap;gap:10px;padding:0 20px max(20px,env(safe-area-inset-bottom))}
 .dialog-actions .btn {flex:1 1 auto}
+.dialog-main form {display:grid;gap:14px}
+.dialog-main h3 {margin-top:8px;font-size:20px}
+.dialog-main .rows,.dialog-main .rows ul {width:100%}
+.dialog-main .rows .row-link {padding-inline:0;border-width:0 0 1px}
+.dialog-main .rows .row-link:last-child {border-bottom:0}
+:is(.dialog-main,.account-form) .check-line {display:flex;align-items:center;gap:12px;font-weight:500}
+.check-line input {flex:none;width:24px;height:24px;min-height:0;margin:0;accent-color:var(--field)}
+.invite-code {display:grid;justify-items:center;gap:4px;margin:0}
+.invite-code strong {font:800 32px/1.1 var(--display);letter-spacing:.08em}
 .share-qr {width:min(100%,240px);margin-inline:auto;padding:8px;border-radius:20px;background:#fff}
 .share-qr svg {display:block;width:100%;height:auto}
 .import-file {position:relative;cursor:pointer}
@@ -539,7 +550,7 @@ body:is([data-page="home"],[data-page="history"],[data-page="statistics"],[data-
 .cloud-controls,.footer {display:none}
 body:is([data-page="settings"],[data-page="watch"],:not([data-page])) .footer {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-block:0 28px}
 body[data-page="watch"] .footer {padding-top:16px}
-[data-storage="supabase"]:is([data-page="settings"],:has(#cloud-action:not([hidden]))) .cloud-controls {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-block:0 8px}
+:is([data-storage="supabase"],[data-storage="local"]):is([data-page="settings"],:has(#cloud-action:not([hidden]))) .cloud-controls {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-block:0 8px}
 body:not([data-page="settings"]) .cloud-controls {padding-block:10px!important;border-top:1px solid var(--line)}
 body:not([data-page="settings"]) .cloud-buttons {display:none}
 body[data-page="settings"] :is(.cloud-controls,.footer) {max-width:720px}
@@ -554,7 +565,11 @@ body[data-page="settings"] .tabbar {margin-top:auto}
 /* The sign-in form is drawn by vercel/auth.mjs. */
 .page {display:grid;align-content:start;gap:20px;padding-block:28px}
 .page .page-head h1 {font-size:44px}
-.page .surface {padding:0!important}
+.account-form,.account-form form {display:grid;gap:16px}
+.account-form label:not(.check-line) {display:grid;gap:8px;font-weight:600}
+.account-form .btn {width:100%}
+.account-others {display:grid;gap:10px;justify-items:center}
+.account-others .btn {width:100%}
 
 @media (min-width:900px) {
   .tabbar,body:not([data-page="watch"])[data-page] .tabbar {

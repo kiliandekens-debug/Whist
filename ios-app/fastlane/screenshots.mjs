@@ -72,7 +72,7 @@ const shots = [
   {name:"2-rikiki", title:"Le Rikiki,<br>pli par pli", kind:"rikiki", path:"/partie", data:{...notebook, active:cards, lastType:"rikiki"}},
   {name:"3-classement", title:"Qui mène<br>la bande ?", kind:"whist", path:"/classements", data:notebook},
   {name:"4-fin", title:"Le podium<br>de la soirée", kind:"rikiki", path:"/historique/g2", data:notebook},
-  {name:"5-accueil", title:"Deux jeux,<br>un carnet", kind:"whist", path:"/accueil", data:notebook, dark:true},
+  {name:"5-accueil", title:"Deux jeux,<br>un carnet", kind:"whist", path:"/accueil", data:notebook, dark:true, shared:{name:"Les vendredis", members:5}},
 ];
 const looks = {
   whist:{back:"#ffc83d", ink:"#123524"},
@@ -80,18 +80,19 @@ const looks = {
 };
 const browser = await chromium.launch();
 try {
-  for (const {name, title, kind, path, data, dark} of shots) {
+  for (const {name, title, kind, path, data, dark, shared} of shots) {
     const context = await browser.newContext({viewport:{width:440, height:956}, deviceScaleFactor:3, isMobile:true, hasTouch:true,
       colorScheme:dark ? "dark" : "light", locale:"fr-BE", timezoneId:"Europe/Brussels", reducedMotion:"reduce"});
     const page = await context.newPage();
     const failures = [];
     page.on("pageerror", error => failures.push(error.message));
     await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", {insets:{top:62, bottom:34}});
-    await page.addInitScript(value => {
+    await page.addInitScript(([value, notebook]) => {
       localStorage.setItem("carnet-whist-v1", value);
       window.whistNative = {origin:""};
+      if (notebook) window.whistAuth = {notebook, openNotebooks() {}};
       document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.native = "ios"; });
-    }, JSON.stringify(data));
+    }, [JSON.stringify(data), shared ?? null]);
     await page.goto(origin + path);
     await page.locator("#app h1, #app h2").first().waitFor();
     await page.evaluate(() => document.fonts.ready);

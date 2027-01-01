@@ -5,16 +5,17 @@
 `SUPABASE_PUBLISHABLE_KEY`. La clé publique Supabase est destinée au navigateur.
 Les clés serveur et les identifiants de connexion restent hors du dépôt.
 
-L’entrée Vercel `vercel/auth.mjs` connecte le propriétaire par mot de passe, ou
-par lien e-mail avec PKCE, puis charge le carnet. Le premier lien crée le compte ; le
-mot de passe se choisit ensuite dans l’application. Ajouter l’URL Vercel exacte et le domaine final
-aux Redirect URLs de Supabase Auth. Les e-mails nécessitent un expéditeur
-configuré ou une adresse autorisée par le service SMTP par défaut de Supabase.
+Sans compte, le carnet reste sur l’appareil. `vercel/auth.mjs` ajoute le compte
+(mot de passe, ou lien e-mail avec PKCE) et `vercel/notebooks.mjs` les carnets
+partagés. Ajouter l’URL Vercel exacte et le domaine final aux Redirect URLs de
+Supabase Auth. Le service d’e-mails par défaut de Supabase n’écrit qu’aux membres
+de l’équipe : pour des comptes ouverts à tous, il faut configurer un expéditeur SMTP.
 
-L’Edge Function vérifie la session auprès de Supabase Auth et retrouve le
-propriétaire autorisé dans `whist_account_access`. Cette table est privée avec
-RLS et accès limité au service serveur. La configuration du propriétaire se
-fait directement dans Supabase, sans adresse personnelle dans le dépôt.
+`supabase/whist-notebooks.sql`, à exécuter une fois après les trois autres fichiers
+SQL, crée les carnets, leurs membres et leurs invitations. Les tables sont privées
+avec RLS ; l’application n’appelle que les fonctions, qui vérifient qui demande.
+L’Edge Function `whist-state` vérifie la session auprès de Supabase Auth, puis que la
+personne est membre du carnet demandé. Mettre en place le SQL et la fonction avant le site.
 Le proxy Vercel transmet uniquement le jeton Supabase et le contexte de
 déploiement. Les aperçus utilisent un espace de sauvegarde distinct.
 
@@ -28,8 +29,9 @@ de connexion. Sur Vercel, le carnet s’ouvre
 alors avec les données de l’appareil, pour le dernier compte qui s’y est
 connecté, et les modifications partent dès le retour du réseau.
 
-En cas de conflit entre deux appareils, on choisit la version à garder. Seule
-l’adresse du propriétaire, inscrite dans `whist_account_access`, ouvre le carnet.
+Quand deux membres modifient le carnet en même temps, `mergeNotebooks` (`cloud.mjs`)
+réunit leurs changements. On ne choisit une version que si la même partie a changé
+des deux côtés.
 
 ## Tests
 
@@ -46,7 +48,7 @@ correspondent.
 ## Lien de suivi
 
 `supabase/whist-share.sql` crée la table et les fonctions du lien de suivi :
-à exécuter une fois dans l’éditeur SQL de Supabase. Le propriétaire crée ou
+à exécuter une fois dans l’éditeur SQL de Supabase. Un membre crée ou
 désactive le lien depuis « Lien de suivi » en bas de page. L’adresse
 `/suivre/<jeton>` affiche, sans compte et en lecture seule, la partie en cours
 et la dernière partie terminée, rien d’autre.
