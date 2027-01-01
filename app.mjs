@@ -458,7 +458,8 @@ function settingsPage() {
   return `<section class="screen"><div class="wrap narrow section"><div class="page-bar">${back("home")}</div>${head("Réglages")}
     <div class="rows">${row("rules", "/bareme", "Barème du whist", "Les points de chaque contrat")}
       ${row("groups", "/groupes", "Groupes de joueurs", data.groups.length ? data.groups.length + " groupe" + plural(data.groups.length) + " enregistré" + plural(data.groups.length) : "Retrouver ses tables habituelles")}
-      ${row("help", "/regles", "Comment jouer", "L’essentiel du Whist et du Rikiki")}</div>
+      ${row("help", "/regles", "Comment jouer", "L’essentiel du Whist et du Rikiki")}
+      <a class="row-link" href="${native?.origin ?? ""}/confidentialite" target="_blank" rel="noopener"><span class="row-main"><strong>Aide et confidentialité</strong><small>Nous écrire, et ce que deviennent tes données</small></span>${icon("next")}</a></div>
   </div></section>`;
 }
 // Validated together as a categorical palette on the app surface; names are always shown beside them.

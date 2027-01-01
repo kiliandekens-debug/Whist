@@ -1,0 +1,34 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Fills in the App Store page; with submit:true, also sends the version to Apple's review"
+  lane :store do |options|
+    key = app_store_connect_api_key(
+      key_id: ENV.fetch("KEY_ID"),
+      issuer_id: ENV.fetch("ISSUER_ID"),
+      key_filepath: ENV.fetch("KEY_FILE")
+    )
+    submit = options[:submit].to_s == "true"
+    upload_to_app_store(
+      api_key: key,
+      app_identifier: "be.kadeon.whist",
+      app_version: ENV.fetch("APP_VERSION"),
+      skip_binary_upload: true,
+      metadata_path: "./fastlane/metadata",
+      screenshots_path: "./fastlane/screenshots",
+      overwrite_screenshots: true,
+      app_rating_config_path: "./fastlane/age_rating.json",
+      price_tier: 0,
+      submit_for_review: submit,
+      # Once Apple accepts it, the version waits until someone releases it.
+      automatic_release: false,
+      # An API key cannot read in-app purchases, and there are none.
+      precheck_include_in_app_purchases: false,
+      submission_information: {
+        add_id_info_uses_idfa: false,
+        export_compliance_uses_encryption: false
+      },
+      force: true
+    )
+  end
+end

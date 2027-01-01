@@ -4,6 +4,7 @@
   "framework": null,
   "regions": ["fra1"],
   "rewrites": [
+    {"source":"/confidentialite","destination":"/confidentialite.html"},
     {"source":"/(accueil|nouvelle-partie|partie|historique|joueurs|classements|bareme|groupes|regles|reglages)","destination":"/index.html"},
     {"source":"/nouvelle-partie/(table|rikiki)","destination":"/index.html"},
     {"source":"/(historique|joueurs|suivre)/:id","destination":"/index.html"}
