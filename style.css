@@ -664,29 +664,43 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 }
 .seat {display:flex;flex-direction:column;align-items:center;align-self:center;gap:4px;min-width:0;text-align:center}
 .seat strong {font-size:15px;font-weight:600;line-height:1.25}
-:is(.seat,.solo-line) small {
+:is(.seat,.solo-line,.solo-order) small {
   display:block;min-height:22px;padding:2px 9px;border-radius:11px;font-size:13.5px;font-weight:600;line-height:18px;color:var(--on-field-soft);white-space:nowrap;
 }
-:is(.seat,.solo-line) small.is-set {background:#fff;color:#13211a}
-:is(.seat,.solo-line) small.is-good {background:var(--accent);color:var(--on-accent)}
-:is(.seat,.solo-line) small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
-.seat .avatar,.solo-line .avatar {position:relative;width:44px;height:44px}
+:is(.seat,.solo-line,.solo-order) small.is-set {background:#fff;color:#13211a}
+:is(.seat,.solo-line,.solo-order) small.is-good {background:var(--accent);color:var(--on-accent)}
+:is(.seat,.solo-line,.solo-order) small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
+.solo-face .avatar,.solo-line .avatar {position:relative;width:44px;height:44px}
 .solo-line .avatar {width:36px;height:36px}
-.seat.is-turn .avatar {box-shadow:0 0 0 3px var(--field),0 0 0 6px var(--accent)}
+.solo-face.is-turn .avatar {box-shadow:0 0 0 3px var(--field),0 0 0 6px var(--accent)}
 .seat1 {grid-area:2/1}
 .seat2 {grid-area:1/1/2/4;flex-direction:row;justify-content:center;gap:10px;text-align:left}
 .seat3 {grid-area:2/3}
 .solo-trick {grid-area:2/2;position:relative}
-/* While the players speak there are no cards to show, so they sit side by side. */
-.solo-felt.is-talking {grid-template:minmax(0,1fr) auto / repeat(3,minmax(0,1fr));min-height:92px}
-.is-talking .seat {grid-area:1/auto;flex-direction:column;gap:4px;text-align:center}
-.is-talking .solo-trick {display:none}
+/* While the players speak there are no cards to show, so they line up in speaking order. */
+.solo-felt.is-talking {display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:112px;padding-inline:12px}
+.solo-speaking {text-align:center;text-wrap:balance;font:700 21px/1.25 var(--display)}
+.solo-speaking span {display:block}
+.solo-speaking span + span {color:var(--accent)}
+.solo-order {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.solo-order li {position:relative;display:grid;justify-items:center;align-content:start;gap:5px;min-width:0;padding:8px 2px;border-radius:18px;text-align:center}
+.solo-order li.is-turn {background:#0004}
+.solo-order li + li::before {content:"";position:absolute;left:-5px;top:54px;width:8px;height:8px;border:solid var(--on-field-soft);border-width:2.5px 2.5px 0 0;rotate:45deg}
+.solo-order b {font:800 16px/1.2 var(--display);color:var(--on-field-soft)}
+.solo-order .is-turn > b {color:var(--accent)}
+.solo-order strong {margin-top:6px;font-size:15px;font-weight:600;line-height:1.2}
+.solo-order small {padding-inline:7px;white-space:normal}
+/* The dealer's sign, and the turn of each player within a trick. */
+.solo-face {position:relative;display:grid;flex:none}
+.solo-face em {position:absolute;left:50%;bottom:-9px;translate:-50%;padding:0 7px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:12.5px;font-weight:700;font-style:normal;line-height:17px}
+.seat .solo-face:has(em) {margin-bottom:7px}
+.solo-face i {position:absolute;left:-7px;top:-5px;display:grid;place-items:center;min-width:20px;height:20px;border-radius:50%;background:#fff;color:#13211a;font:800 13px/1 var(--display)}
 .solo-trump {
   position:absolute;z-index:1;top:8px;right:14px;display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:16px;background:#fff;color:#13211a;font-size:15px;font-weight:700;
 }
 .solo-trump span {display:grid}
 .solo-trump svg {width:18px;height:18px}
-.is-talking .solo-trump {position:static;grid-area:2/1/3/4;justify-self:center;margin-top:6px}
+.is-talking .solo-trump {position:static;align-self:center}
 .card {position:relative;display:block;width:var(--card-width);height:var(--card-height);border-radius:10px;background:#fff;color:#15172b;text-align:left;box-shadow:0 1px 5px #0006}
 .red-card {color:#c9281a}
 .card b {position:absolute;left:7px;top:4px;font:800 24px/1 var(--display)}
@@ -744,8 +758,15 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 @media (max-height:700px) {
   .solo-felt {min-height:170px}
   .solo-table:has(> .pad) .solo-scores {display:none}
-  .solo-felt.is-talking {min-height:80px}
-  .is-talking .avatar {width:36px;height:36px}
+  .solo-felt.is-talking {gap:6px;min-height:124px;padding:0 4px}
+  .solo-table:has(> .pad) .solo-speaking {display:none}
+  .solo-order li {gap:2px;padding-block:1px}
+  .solo-order b {font-size:14px;line-height:15px}
+  .solo-order .solo-face {margin-top:4px}
+  .solo-order .avatar {width:32px;height:32px}
+  .solo-order .is-turn .avatar {box-shadow:0 0 0 2px var(--field),0 0 0 4px var(--accent)}
+  .solo-order small {padding-inline:5px;font-size:13px}
+  .solo-order li + li::before {top:36px}
   .solo-trick .card {scale:.86}
   .hand-row + .hand-row {margin-top:-46px}
   .solo-table .contracts button,.solo-suits button {min-height:42px;height:42px}
