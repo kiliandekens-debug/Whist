@@ -50,17 +50,31 @@ async function handle(request: Request) {
     if (!response.ok) return result({error:"unauthorized"},401);
     const user = await response.json();
     if (!user.email || !user.email_confirmed_at || user.is_anonymous) return result({error:"unauthorized"},401);
-    const query = new URLSearchParams({email:"eq." + user.email.toLowerCase(),select:"owner_id"});
-    const access = await dataRequest("whist_account_access?" + query);
+    // Without a notebook in the address (older applications), open the first one this person joined.
+    const notebook = new URL(request.url).searchParams.get("notebook");
+    const query = new URLSearchParams({user_id:"eq." + user.id,select:"notebook_id",order:"joined_at",limit:"1"});
+    if (notebook !== null) {
+      if (!/^[A-Za-z0-9_-]{1,200}$/.test(notebook)) return result({error:"notebook"},400);
+      query.set("notebook_id", "eq." + notebook);
+    }
+    const access = await dataRequest("whist_member?" + query);
     if (!access.ok) throw Error("Access unavailable");
-    const [account] = await access.json();
-    if (!account) return result({error:"forbidden"},403);
-    owner = account.owner_id;
+    const [membership] = await access.json();
+    if (!membership) return result({error:"forbidden"},403);
+    owner = membership.notebook_id;
     if (request.headers.get("X-Whist-Environment") === "preview") owner += "_preview";
   }
   if (!owner || !/^[A-Za-z0-9_-]{1,200}$/.test(owner)) return result({error:"owner"},400);
   const row = new URLSearchParams({owner_id:"eq." + owner,select:"revision,snapshot"});
   if (request.method === "GET") {
+    // A device that already has this revision is spared the whole notebook.
+    const since = new URL(request.url).searchParams.get("since");
+    if (since && /^\d{1,10}$/.test(since)) {
+      const current = new URLSearchParams({owner_id:"eq." + owner,revision:"eq." + since,select:"revision"});
+      const response = await dataRequest("whist_state?" + current);
+      if (!response.ok) throw Error("Storage read unavailable");
+      if ((await response.json()).length) return result({revision:Number(since),unchanged:true});
+    }
     const response = await dataRequest("whist_state?" + row);
     if (!response.ok) throw Error("Storage read unavailable");
     const [record] = await response.json();

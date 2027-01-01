@@ -16,3 +16,11 @@ test("the iPhone app may call the notebook, other sites may not", async () => {
   assert.equal(other.status, 405);
   assert.equal(other.headers.get("Access-Control-Allow-Origin"), null);
 });
+
+test("the notebook asked for reaches the storage function, and nothing else does", async () => {
+  process.env.SUPABASE_URL = "https://base.test";
+  let asked;
+  globalThis.fetch = async url => { asked = url; return Response.json({}); };
+  await handler.fetch(new Request("https://whist.test/api/whist-state?notebook=n1&since=4&other=x", {headers:{Authorization:"Bearer t"}}));
+  assert.equal(asked, "https://base.test/functions/v1/whist-state?notebook=n1&since=4");
+});
