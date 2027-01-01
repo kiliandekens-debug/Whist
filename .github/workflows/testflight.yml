@@ -43,6 +43,7 @@ jobs:
             MARKETING_VERSION="$(node -p 'require("../package.json").version')" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             CODE_SIGNING_ALLOWED=NO -quiet archive
+          bash entitle.sh build/Whist.xcarchive
       - name: Sign and send
         working-directory: ios-app
         env:
@@ -51,8 +52,19 @@ jobs:
           key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$key"' EXIT
           node apple-key.mjs "$key"
+          node apple-capability.mjs "$key"
           # Apple creates and keeps the signing certificate itself, which needs a key with the Admin role.
-          xcodebuild -exportArchive -archivePath build/Whist.xcarchive \
-            -exportOptionsPlist ExportOptions.plist -exportPath build/export \
-            -allowProvisioningUpdates -authenticationKeyPath "$key" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          export_app() {
+            xcodebuild -exportArchive -archivePath build/Whist.xcarchive \
+              -exportOptionsPlist "$1" -exportPath "$2" \
+              -allowProvisioningUpdates -authenticationKeyPath "$key" \
+              -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          }
+          # Signed once without sending, to check that Apple's sign-in survived the signature.
+          cp ExportOptions.plist build/check.plist
+          plutil -replace destination -string export build/check.plist
+          export_app build/check.plist build/check
+          unzip -q build/check/*.ipa -d build/check
+          codesign -d --entitlements - --xml build/check/Payload/App.app 2>/dev/null | grep com.apple.developer.applesignin >/dev/null \
+            || { echo "::error::L'app signée n'a pas le droit « Se connecter avec Apple »."; exit 1; }
+          export_app ExportOptions.plist build/export

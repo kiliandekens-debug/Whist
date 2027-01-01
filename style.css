@@ -565,9 +565,13 @@ body[data-page="settings"] .tabbar {margin-top:auto}
 /* The sign-in form is drawn by vercel/auth.mjs. */
 .page {display:grid;align-content:start;gap:20px;padding-block:28px}
 .page .page-head h1 {font-size:44px}
-.account-form,.account-form form {display:grid;gap:16px}
+.account-form,.account-form form:not([hidden]) {display:grid;gap:16px}
 .account-form label:not(.check-line) {display:grid;gap:8px;font-weight:600}
 .account-form .btn {width:100%}
+/* Apple asks for its own black button, white on a dark page. */
+.btn.apple {background:#000;color:#fff}
+.btn.apple svg {width:20px;height:20px;margin-top:-3px}
+[data-theme="dark"] .btn.apple {background:#fff;color:#000}
 .account-others {display:grid;gap:10px;justify-items:center}
 .account-others .btn {width:100%}
 

@@ -40,6 +40,7 @@ await attempt("site", async () => {
   const response = await fetch(window.whistNative.origin + "/api/whist-state", {headers:{Authorization:"Bearer x"}});
   return response.status;
 });
+await attempt("Apple", async () => JSON.stringify(await window.whistNative.apple.state({user:"x"})));
 document.body.insertAdjacentHTML("afterbegin", '<pre style="padding:80px 20px 0;white-space:pre-wrap;font-size:14px"></pre>');
 document.querySelector("pre").textContent = say.join("\n");
 await navigator.share({files:[new File(["{}"], "carnet-whist.json", {type:"application/json"})]});

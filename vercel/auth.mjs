@@ -1,5 +1,6 @@
 import {createClient} from "@supabase/supabase-js";
 import qrcode from "qrcode-generator";
+import {appleButton, askApple, prepareApple} from "./apple.mjs";
 import {call, createForm, explain, invitationPath, joinForm, notebookScreens, panel} from "./notebooks.mjs";
 
 const config = WHIST_CONFIG;
@@ -47,129 +48,119 @@ const copyKey = (userId, notebook) => "carnet-whist-v1:" + userId + (notebook ? 
 function chosen(userId) {
   try { return JSON.parse(stored(choiceKey(userId))); } catch { return null; }
 }
-// The invitation survives the trip through the mailbox when someone creates their account.
+// The invitation waits here while someone signs in.
 if (invited) {
   keep(pendingInvitation, invited[1].toUpperCase());
   history.replaceState(null, "", "/accueil");
 }
-const nameFrom = session => session?.user.user_metadata?.name ?? "";
+// Apple gives a first name once, before the account can carry it.
+let givenName = "";
+const nameFrom = session => session?.user.user_metadata?.name || givenName;
+const signsInWith = (user, way) => !!user?.app_metadata?.providers?.includes(way);
+// Read without waiting for the session, which may need the network.
+const savedUser = () => { try { return JSON.parse(stored("whist-supabase-auth")).user; } catch { return null; } };
 let memberName = "";
 
-const passwordProblem = error => error.name === "AuthRetryableFetchError"
-  ? "Connexion interrompue. Réessaie quand le réseau est disponible."
-  : error.code === "weak_password" ? "Choisis un mot de passe plus long ou moins courant."
-  : ["user_already_exists", "email_exists"].includes(error.code) ? "Un compte existe déjà pour cette adresse. Connecte-toi."
-  : error.code === "email_address_invalid" ? "Cette adresse e-mail n’est pas acceptée."
-  : "Le compte n’a pas pu être créé. Réessaie dans un instant.";
+const interrupted = "Connexion interrompue. Réessaie quand le réseau est disponible.";
 
-// One form for both doors: `creating` shows what a new account needs.
-function showLogin(message = "", creating = false) {
+// Apple is the only way in for someone new. Accounts made before keep their password, behind a discreet link.
+function showLogin(message = "") {
   navigation.hidden = true;
   app.innerHTML = `<section class="wrap narrow page">
-    <div class="page-head"><h1>${creating ? "Crée ton compte" : "Connecte-toi"}</h1><p id="login-message"></p></div>
-    <form id="login-form" class="account-form">
-      ${creating ? '<label>Ton prénom<input id="login-name" autocomplete="given-name" required maxlength="30"></label>' : ""}
-      <label>Ton adresse e-mail<input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="prenom@exemple.be"></label>
-      <label>Ton mot de passe<input id="login-password" type="password" autocomplete="${creating ? "new-password" : "current-password"}" ${creating ? 'required minlength="8"' : ""} maxlength="200"></label>
-      ${creating ? '<p class="hint">Au moins 8 caractères. <a href="' + site + '/confidentialite" target="_blank" rel="noopener">Ce que deviennent tes données</a></p>' : ""}
-      <button class="btn primary" type="submit">${creating ? "Créer mon compte" : "Se connecter"}</button>
+    <div class="page-head"><h1>Connecte-toi</h1><p id="login-message"></p></div>
+    <div class="account-form" id="login">
+      ${appleButton}
+      <p class="hint">La première fois, ton compte se crée tout seul. <a href="${site}/confidentialite" target="_blank" rel="noopener">Ce que deviennent tes données</a></p>
+      <form id="login-form" hidden>
+        <label>Ton adresse e-mail<input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254"></label>
+        <label>Ton mot de passe<input id="login-password" type="password" autocomplete="current-password" required maxlength="200"></label>
+        <button class="btn secondary" type="submit">Se connecter</button>
+        ${native
+          // An e-mail link opens in the browser and cannot sign the app in.
+          ? '<p class="hint">Mot de passe oublié ? Choisis-en un nouveau sur ' + new URL(site).host + ", puis reviens ici.</p>"
+          : '<div class="pills"><button class="pill" type="button" id="login-reset">Mot de passe oublié ?</button></div>'}
+      </form>
       <p id="login-status" role="status" aria-live="polite"></p>
-      ${creating ? "" : `<div class="pills"${native ? " hidden" : ""}><button class="pill" type="button" id="login-link">Recevoir un lien par e-mail</button>
-        <button class="pill" type="button" id="login-reset">Mot de passe oublié ?</button></div>`}
-    </form>
-    <div class="account-others"><button class="btn secondary" type="button" id="login-other">${creating ? "J’ai déjà un compte" : "Créer un compte"}</button>
-      <button class="text-action" type="button" id="login-skip">Continuer sans compte</button></div>
-    ${creating ? "" : `<p class="hint">${native
-      // An e-mail link opens in the browser and cannot sign the app in.
-      ? "Mot de passe oublié ? Choisis-en un nouveau sur " + new URL(site).host + ", puis reviens ici."
-      : "Si tu demandes un lien, ouvre-le dans le navigateur utilisé pour cette demande."}</p>`}
+    </div>
+    <div class="account-others"><button class="text-action" type="button" id="login-skip">Continuer sans compte</button>
+      <button class="text-action" type="button" id="login-other">J’ai un compte avec mot de passe</button></div>
     ${config.preview ? '<p class="hint">Les parties jouées dans cet aperçu restent ici.</p>' : ""}
   </section>`;
-  document.querySelector("#login-message").textContent = message || (creating
-    ? "Il sert à partager un carnet avec ton groupe et à le retrouver sur tous tes appareils."
-    : "Retrouve tes carnets sur tous tes appareils.");
+  document.querySelector("#login-message").textContent = message || "Partage un carnet avec ton groupe et retrouve-le sur tous tes appareils.";
   const form = document.querySelector("#login-form");
   const status = document.querySelector("#login-status");
   const email = () => document.querySelector("#login-email").value.trim();
   async function attempt(waiting, action) {
-    const buttons = form.querySelectorAll("button");
+    const buttons = document.querySelectorAll("#login button");
     buttons.forEach(button => {button.disabled = true;});
     status.textContent = waiting;
     try {
       status.textContent = await action();
     } catch {
-      status.textContent = "Connexion interrompue. Réessaie quand le réseau est disponible.";
+      status.textContent = interrupted;
     } finally {
       buttons.forEach(button => {button.disabled = false;});
     }
   }
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    const password = document.querySelector("#login-password").value;
-    if (creating) {
-      const name = document.querySelector("#login-name").value.trim();
-      if (!name) return;
-      void attempt("Création de ton compte…", async () => {
-        const {data, error} = await client.auth.signUp({email:email(), password, options:{data:{name}, emailRedirectTo:site + "/"}});
-        if (error) return passwordProblem(error);
-        return data.session ? "Chargement…" : "Un e-mail vient de partir. Touche son lien pour confirmer ton adresse"
-          + (native ? ", puis reviens ici te connecter." : ".") + " Rien reçu ? Regarde les indésirables, ou connecte-toi si tu as déjà un compte.";
-      });
-      return;
-    }
-    if (!password) {
-      status.textContent = native ? "Saisis ton mot de passe." : "Saisis ton mot de passe, ou demande un lien par e-mail.";
-      return;
-    }
-    void attempt("Connexion…", async () => {
-      const {error} = await client.auth.signInWithPassword({email:email(), password});
-      if (!error) return "Chargement de ton carnet…";
-      return error.name === "AuthRetryableFetchError"
-        ? "Connexion interrompue. Réessaie quand le réseau est disponible."
-        : error.code === "email_not_confirmed" ? "Confirme d’abord ton adresse avec le lien reçu par e-mail."
-        : "Adresse ou mot de passe incorrect.";
+  // Prepared now: on the site, Apple's window only opens as the direct answer to a touch.
+  let ready = false;
+  const prepare = async () => { ready = await prepareApple(config); };
+  void prepare();
+  document.querySelector("#login-apple").addEventListener("click", () => {
+    void attempt("Connexion avec Apple…", async () => {
+      const failure = "La connexion avec Apple n’a pas abouti. Réessaie dans un instant.";
+      if (!ready) await prepare();
+      if (!ready) return navigator.onLine ? "La connexion avec Apple n’est pas disponible pour l’instant. Réessaie plus tard." : interrupted;
+      let answer;
+      try { answer = await askApple(); }
+      catch { return failure; }
+      if (!answer) return "";
+      givenName = answer.name.trim().slice(0, 30);
+      const {data, error} = await client.auth.signInWithIdToken({provider:"apple", token:answer.token, nonce:answer.nonce});
+      if (error) return failure;
+      if (givenName && !data.user.user_metadata?.name) await client.auth.updateUser({data:{name:givenName}});
+      return "Chargement…";
     });
   });
-  document.querySelector("#login-other").addEventListener("click", () => showLogin(message, !creating));
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    void attempt("Connexion…", async () => {
+      const {error} = await client.auth.signInWithPassword({email:email(), password:document.querySelector("#login-password").value});
+      if (!error) return "Chargement de ton carnet…";
+      return error.name === "AuthRetryableFetchError" ? interrupted : "Adresse ou mot de passe incorrect.";
+    });
+  });
+  document.querySelector("#login-other").addEventListener("click", event => {
+    event.target.hidden = true;
+    form.hidden = false;
+    document.querySelector("#login-email").focus();
+  });
   document.querySelector("#login-skip").addEventListener("click", () => {
     keep(signedOut, null);
     keep(pendingInvitation, null);
     location.replace("/accueil");
   });
-  if (creating) return;
-  document.querySelector("#login-reset").addEventListener("click", () => {
-    if (!form.querySelector("#login-email").reportValidity()) return;
+  document.querySelector("#login-reset")?.addEventListener("click", () => {
+    if (!document.querySelector("#login-email").reportValidity()) return;
     void attempt("Envoi de l’e-mail…", async () => {
       const {error} = await client.auth.resetPasswordForEmail(email(), {redirectTo:location.origin + "/"});
-      return error?.name === "AuthRetryableFetchError"
-        ? "Connexion interrompue. Réessaie quand le réseau est disponible."
+      return error?.name === "AuthRetryableFetchError" ? interrupted
+        : error ? "L’e-mail n’a pas pu partir. Réessaie plus tard."
         : "Si un compte existe pour cette adresse, un e-mail vient de partir. Ouvre son lien dans ce navigateur pour choisir un nouveau mot de passe.";
-    });
-  });
-  document.querySelector("#login-link").addEventListener("click", () => {
-    if (!form.querySelector("#login-email").reportValidity()) return;
-    void attempt("Envoi du lien…", async () => {
-      const {error} = await client.auth.signInWithOtp({
-        email:email(),
-        options:{emailRedirectTo:location.origin + "/",shouldCreateUser:false},
-      });
-      return error?.name === "AuthRetryableFetchError"
-        ? "Connexion interrompue. Réessaie quand le réseau est disponible."
-        : "Si un compte existe pour cette adresse, le lien est envoyé. Consulte ta boîte mail et tes courriers indésirables.";
     });
   });
 }
 
-// The door to show when nobody is signed in: an invitation leads to a new account.
+// The door to show when nobody is signed in, with the invitation that led here.
 async function welcome(message = "") {
   const code = stored(pendingInvitation);
   const door = stored(signedOut);
-  if (!code) return showLogin(message || (door === "expired" ? "Ta connexion a expiré. Reconnecte-toi pour retrouver ton carnet." : ""), door === "create");
+  if (!code) return showLogin(message || (door === "expired" ? "Ta connexion a expiré. Reconnecte-toi pour retrouver ton carnet." : ""));
   wait("Ouverture de l’invitation…");
   let name = null;
   try { name = await call(client, "whist_invitation", {code}); }
-  catch { return showLogin(message, true); }
-  if (name) return showLogin("Tu es invité dans le carnet « " + name + " ». Il te faut un compte pour le rejoindre.", true);
+  catch { return showLogin(message); }
+  if (name) return showLogin("Tu es invité dans le carnet « " + name + " ». Il te faut un compte pour le rejoindre.");
   keep(pendingInvitation, null);
   showLogin(explain({message:"invitation"}));
 }
@@ -333,8 +324,7 @@ const openNotebooks = () => screens.open();
 // Without an account, the notebook stays on this device. This says what an account adds.
 function openGuest() {
   panel("Partager avec ton groupe", `<p class="body-copy">Ce carnet est gardé sur cet appareil seulement. Avec un compte gratuit, tu crées le carnet de ton groupe et tu invites les joueurs : tout le monde voit et note les mêmes parties.</p>
-    <button class="btn primary" type="button" data-do="create">Créer un compte</button>
-    <button class="btn secondary" type="button" data-do="login">J’ai déjà un compte</button>`, {create:() => openDoor("create"), login:() => openDoor("login")});
+    <button class="btn primary" type="button" data-do="login">Continuer</button>`, {login:() => openDoor("login")});
 }
 // The account screens take the whole page: it starts again without the notebook.
 function openDoor(name) {
@@ -343,7 +333,8 @@ function openDoor(name) {
 }
 
 function openDeleteAccount() {
-  panel("Supprimer ton compte ?", `<p class="body-copy">Ton adresse, ton mot de passe et ton prénom de membre seront effacés. Les carnets dont tu es le seul membre aussi, avec leurs parties. Les carnets partagés restent aux autres membres.</p>
+  const apple = signsInWith(savedUser(), "apple");
+  panel("Supprimer ton compte ?", `<p class="body-copy">Ton compte, ton adresse et ton prénom de membre seront effacés. Les carnets dont tu es le seul membre aussi, avec leurs parties. Les carnets partagés restent aux autres membres.</p>
     <p class="hint">C’est définitif. Pour garder une copie de tes parties, utilise d’abord « Sauvegarde ».</p>
     <button class="btn danger" type="button" data-do="yes">Supprimer mon compte</button>
     <button class="btn secondary" type="button" data-action="close">Annuler</button>`, {
@@ -354,7 +345,13 @@ function openDeleteAccount() {
       try { await client.auth.signOut({scope:"local"}); } catch {}
       own.forEach(name => keep(name, null));
       forgetUser();
-      location.replace("/accueil");
+      const restart = () => location.replace("/accueil");
+      if (!apple) return restart();
+      // Only the person can cut the last tie, which is kept by Apple and not by us.
+      const dialog = panel("Ton compte est supprimé", `<p class="body-copy">Apple garde encore Whist & Rikiki dans la liste de tes apps. Pour l’en retirer sur ton iPhone : Réglages, ton nom, « Se connecter avec Apple », Whist & Rikiki, puis « Supprimer ».</p>
+        <p class="hint"><a href="https://support.apple.com/fr-be/102571" target="_blank" rel="noopener">Voir l’aide d’Apple</a></p>
+        <button class="btn primary" type="button" data-action="close">Terminer</button>`);
+      dialog.addEventListener("close", restart, {once:true});
     },
   });
 }
@@ -398,7 +395,7 @@ function adopt(userId) {
   accountButtons([
     // A preview has its own games, which the follow link does not reach, and never deletes an account.
     ...(config.preview ? [] : [["Lien de suivi", () => manageFollowLink(), "follow"]]),
-    ["Mot de passe", choosePassword],
+    ...(signsInWith(savedUser(), "email") ? [["Mot de passe", choosePassword]] : []),
     ["Déconnexion", async button => {
       if (window.whistAuth.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles resteront sur cet appareil jusqu’à ta prochaine connexion. Te déconnecter quand même ?")) return;
       button.disabled = true;
@@ -573,6 +570,14 @@ client.auth.onAuthStateChange((event, session) => {
   } else if (session) setTimeout(() => {void start(session);}, 0);
 });
 
+// Someone who takes the app off their Apple account on this iPhone is signed out here.
+async function appleRevoked(session) {
+  const apple = session.user.identities?.find(identity => identity.provider === "apple");
+  if (!native || !apple) return false;
+  try { return (await native.apple.state({user:apple.identity_data?.sub ?? apple.id})).revoked; }
+  catch { return false; }
+}
+
 // Checks in the background that the server still knows the session of a notebook already on screen,
 // and picks up its current name and members.
 async function verifySession(userId) {
@@ -580,6 +585,7 @@ async function verifySession(userId) {
   memberName = nameFrom(data?.session);
   if (!navigator.onLine || error?.name === "AuthRetryableFetchError") return;
   if (!data?.session || data.session.user.id !== userId) return sessionLost();
+  if (await appleRevoked(data.session)) return sessionLost();
   let notebooks;
   try { notebooks = await call(client, "whist_notebooks"); }
   catch { return; }
@@ -596,7 +602,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && lo
 
 if (boot?.guest) {
   navigation.hidden = false;
-  accountButtons([["Se connecter", () => openDoor("login")], ["Créer un compte", () => openDoor("create")]]);
+  accountButtons([["Se connecter", () => openDoor("login")]]);
 } else if (boot) {
   adopt(boot.user);
   void verifySession(boot.user);
@@ -610,7 +616,7 @@ else {
   else if (known && (!navigator.onLine || outcome.error?.name === "AuthRetryableFetchError")) await startOffline(known);
   else {
     if (known) forgetUser();
-    await welcome(outcome.error ? "Ce lien a expiré ou a été ouvert dans un autre navigateur. Si tu viens de confirmer ton adresse, connecte-toi avec ton mot de passe. Sinon, demande un nouveau lien." : "");
+    await welcome(outcome.error ? "Ce lien a expiré ou a été ouvert dans un autre navigateur. Demande un nouveau lien." : "");
   }
 }
 

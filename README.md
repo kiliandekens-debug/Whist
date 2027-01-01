@@ -6,10 +6,10 @@
 Les clés serveur et les identifiants de connexion restent hors du dépôt.
 
 Sans compte, le carnet reste sur l’appareil. `vercel/auth.mjs` ajoute le compte
-(mot de passe, ou lien e-mail avec PKCE) et `vercel/notebooks.mjs` les carnets
+(Apple, ou mot de passe pour les anciens comptes) et `vercel/notebooks.mjs` les carnets
 partagés. Ajouter l’URL Vercel exacte et le domaine final aux Redirect URLs de
-Supabase Auth. Le service d’e-mails par défaut de Supabase n’écrit qu’aux membres
-de l’équipe : pour des comptes ouverts à tous, il faut configurer un expéditeur SMTP.
+Supabase Auth. Le service d’e-mails ne sert qu’au
+mot de passe oublié des anciens comptes.
 
 `supabase/whist-notebooks.sql`, à exécuter une fois après les trois autres fichiers
 SQL, crée les carnets, leurs membres et leurs invitations. Les tables sont privées
@@ -19,6 +19,10 @@ personne est membre du carnet demandé. Mettre en place le SQL et la fonction av
 Le proxy Vercel transmet uniquement le jeton Supabase et le contexte de
 déploiement. Les aperçus utilisent un espace de sauvegarde distinct.
 
+Le bouton « Continuer avec Apple » (`vercel/apple.mjs`) fonctionne dès que le fournisseur
+Apple est activé dans Supabase, avec ces « Client IDs » : `be.kadeon.whist.web,be.kadeon.whist`.
+Le premier est le Services ID du site, à créer chez Apple avec le domaine `whist.kadeon.be`
+et l’adresse de retour `https://whist.kadeon.be`. Aucune clé ni aucun secret n’est nécessaire.
 
 ## Synchronisation et hors connexion
 

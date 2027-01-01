@@ -14,6 +14,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
 final class EdgeToEdgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(AppleSignInPlugin())
         if #available(iOS 26.0, *) {
             webView?.scrollView.topEdgeEffect.isHidden = true
             webView?.scrollView.bottomEdgeEffect.isHidden = true
