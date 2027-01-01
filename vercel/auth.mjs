@@ -2,6 +2,9 @@ import {createClient} from "@supabase/supabase-js";
 import qrcode from "qrcode-generator";
 
 const config = WHIST_CONFIG;
+// The iPhone app runs from its own address: the site stays the one to call and to share.
+const native = window.whistNative;
+const site = native?.origin ?? location.origin;
 const client = createClient(config.url, config.key, {
   auth:{flowType:"pkce",storageKey:"whist-supabase-auth",persistSession:true,autoRefreshToken:true,detectSessionInUrl:true},
 });
@@ -43,12 +46,15 @@ function showLogin(message = "Retrouve tes parties et tes scores sur tous tes ap
       <input id="login-password" type="password" autocomplete="current-password" maxlength="200" style="${field}">
       <div style="display:flex;flex-wrap:wrap;gap:12px">
         <button class="btn primary" type="submit">Se connecter</button>
-        <button class="btn secondary" type="button" id="login-link">Recevoir un lien par e-mail</button>
+        <button class="btn secondary" type="button" id="login-link"${native ? " hidden" : ""}>Recevoir un lien par e-mail</button>
       </div>
-      <button class="text-action" type="button" id="login-reset" style="margin-top:10px">Mot de passe oublié ?</button>
+      <button class="text-action" type="button" id="login-reset" style="margin-top:10px"${native ? " hidden" : ""}>Mot de passe oublié ?</button>
       <p id="login-status" role="status" aria-live="polite" style="margin-top:12px"></p>
     </form>
-    <p class="hint">Si tu demandes un lien, ouvre-le dans le navigateur utilisé pour cette demande.</p>
+    <p class="hint">${native
+      // An e-mail link opens in the browser and cannot sign the app in.
+      ? "Pas encore de mot de passe, ou oublié ? Choisis-en un sur " + new URL(site).host + ", puis reviens ici."
+      : "Si tu demandes un lien, ouvre-le dans le navigateur utilisé pour cette demande."}</p>
     ${config.preview ? '<p class="hint">Les parties jouées dans cet aperçu restent ici.</p>' : ""}
   </section>`;
   document.querySelector("#login-message").textContent = message;
@@ -238,7 +244,7 @@ async function manageFollowLink(action = "get") {
     dialog.querySelector("#follow-create").addEventListener("click", () => {void manageFollowLink("create");});
     return;
   }
-  const url = location.origin + "/suivre/" + token;
+  const url = site + "/suivre/" + token;
   const code = qrcode(0, "M");
   code.addData(url);
   code.make();
@@ -318,7 +324,7 @@ async function start(session) {
   try {
     let response = null;
     try {
-      response = await fetch("/api/whist-state", {
+      response = await fetch((native?.origin ?? "") + "/api/whist-state", {
         headers:{Authorization:"Bearer " + session.access_token},cache:"no-store",signal:AbortSignal.timeout(15000),
       });
     } catch {}

@@ -1011,7 +1011,7 @@ async function saveRankingImage() {
     const file = await rankingImage();
     if (!file) throw Error("empty picture");
     // On iPhone and iPad only the share sheet can put a picture in Photos; it also offers to send it.
-    const apple = "standalone" in navigator && window.matchMedia("(pointer: coarse)").matches;
+    const apple = native || "standalone" in navigator && window.matchMedia("(pointer: coarse)").matches;
     if (apple && navigator.canShare?.({files:[file]})) await navigator.share({files:[file]});
     else {
       downloadFile(file);
@@ -1462,6 +1462,8 @@ const undo = (restore, next) => ({label:"Annuler", run() {
   go(next);
 }});
 let pendingImport = null;
+// Set by the iPhone app, which has a share sheet but no downloads.
+const native = window.whistNative;
 function downloadFile(file) {
   const url = URL.createObjectURL(file);
   const download = document.createElement("a");
@@ -1476,12 +1478,13 @@ async function exportData() {
   const file = new File([text], name, {type:"application/json"});
   try {
     // An installed iPhone app cannot download; it hands the file to the share sheet instead.
-    if (window.matchMedia("(display-mode: standalone)").matches && navigator.canShare?.({files:[file]})) {
+    if ((native || window.matchMedia("(display-mode: standalone)").matches) && navigator.canShare?.({files:[file]})) {
       await navigator.share({files:[file]});
       return;
     }
   } catch (error) {
     if (error?.name === "AbortError") return;
+    if (native) return tell("La sauvegarde n’a pas pu être créée.");
   }
   downloadFile(file);
 }
@@ -1932,13 +1935,13 @@ actions["keep-local"] = () => {
   dialog.close();
   void cloud.keepLocal();
 };
-actions["accept-cloud"] = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
-  const download = document.createElement("a");
-  download.href = url;
-  download.download = "carnet-whist-sauvegarde.json";
-  download.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+actions["accept-cloud"] = async () => {
+  const copy = new File([JSON.stringify(data, null, 2)], "carnet-whist-sauvegarde.json", {type:"application/json"});
+  if (native) {
+    // The notebook on this device is only replaced once its copy has been kept somewhere.
+    try { await navigator.share({files:[copy]}); }
+    catch { return tell("Enregistre d’abord la copie de cet appareil pour charger la version en ligne."); }
+  } else downloadFile(copy);
   dialog.close();
   void reloadCloud(true);
 };
@@ -1997,7 +2000,7 @@ if (!viewer) {
   backup.hidden = false;
   backup.addEventListener("click", openBackup);
 }
-if ("serviceWorker" in navigator && window.isSecureContext) {
+if (!native && "serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
   // The app opens on its stored copy; the worker says when a newer one has been fetched.
   navigator.serviceWorker.addEventListener("message", event => {

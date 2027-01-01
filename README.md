@@ -50,3 +50,21 @@ correspondent.
 désactive le lien depuis « Lien de suivi » en bas de page. L’adresse
 `/suivre/<jeton>` affiche, sans compte et en lecture seule, la partie en cours
 et la dernière partie terminée, rien d’autre.
+
+## App iPhone
+
+`ios-app/` emballe les mêmes pages dans une app iPhone avec Capacitor.
+`npm run prepare-app` (Node 24) construit les pages, puis les copie dans le projet
+Xcode. `native.mjs` remplace ce que Safari offre d’habitude : partage, écran
+allumé, couleur de l’heure. `site.json` contient l’adresse du site et la clé
+publique Supabase, déjà visible dans le navigateur.
+
+Chaque pull request compile l’app et l’ouvre dans un simulateur ; les captures
+sont jointes au résultat. Pour envoyer une version à TestFlight : onglet Actions
+de GitHub, « Envoyer sur TestFlight », « Run workflow ». Le numéro de version est
+celui de `package.json`. Il faut trois secrets GitHub :
+`APPLE_KEY_ID`, `APPLE_ISSUER_ID` et `APPLE_PRIVATE_KEY` (le contenu du fichier
+`.p8`). La clé App Store Connect doit avoir le rôle Admin, sinon Apple refuse de
+signer l’app.
+
+Une version mise en ligne sur le site n’arrive dans l’app qu’au prochain envoi.

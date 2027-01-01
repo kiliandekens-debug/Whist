@@ -7,6 +7,11 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.21.0 — 2026-12-31
+
+### Ajouté
+- App iPhone « Whist & Rikiki », à installer avec TestFlight : même carnet, même compte, utilisable hors connexion.
+
 ## 1.20.0 — 2026-12-31
 
 ### Modifié
