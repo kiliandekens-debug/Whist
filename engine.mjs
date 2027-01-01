@@ -31,14 +31,15 @@ function shuffle(cards, random) {
 export const levels = {easy:{worlds:2, slip:.3}, normal:{worlds:10, slip:.04}, hard:{worlds:120, slip:0}};
 
 // `rules`: {overrides, piccolo} of the barème for whist, {success, trick, miss, hook} for rikiki.
-export function deal(kind, cards, dealer, seed, rules = {}) {
+// `doubled`: a whist deal counts double after one that everyone passed.
+export function deal(kind, cards, dealer, seed, rules = {}, doubled = false) {
   const deck = shuffle(Array.from({length:52}, (_, card) => card), randomFrom(seed));
   const hands = everyone.map(seat => deck.slice(seat * cards, (seat + 1) * cards));
   // The card after the last one dealt gives the trump of a rikiki deal.
   const turned = kind === "rikiki" && cards * count < 52 ? deck[cards * count] : null;
   const first = (dealer + 1) % count;
   const game = {
-    kind, cards, dealer, first, rules, hands, start:hands.map(hand => [...hand]), turned, trump:turned === null ? -1 : suitOf(turned),
+    kind, cards, dealer, first, rules, doubled, hands, start:hands.map(hand => [...hand]), turned, trump:turned === null ? -1 : suitOf(turned),
     phase:"bid", turn:first, bids:everyone.map(() => null), log:[], high:null, contract:null, takers:[], trou:null,
     // Whist: what each player has committed to, who has left the auction, and who plays with whom.
     said:everyone.map(() => null), passed:everyone.map(() => false), partner:everyone.map(() => null),
@@ -155,7 +156,12 @@ export function choices(game) {
     if (duo(suit) && !game.said.some(bid => bid?.type === "propose" && bid.suit === suit)) list.push({type:"propose", suit});
   }
   const may = id => !mine || waiting || family(mine.id) === family(id);
-  if (!game.trou && may("solo6")) for (const suit of suits) for (const id of ["solo6", "solo7", "solo8"]) {
+  // Someone else proposes a higher suit: hold on to this one, and hear them out before playing alone.
+  const rival = waiting && !mine.held && !game.high ? everyone.filter(seat => seat !== me && !game.passed[seat] && game.said[seat]?.type === "propose" && suitHeight[game.said[seat].suit] > suitHeight[mine.suit])
+    .sort((a, b) => suitHeight[game.said[b].suit] - suitHeight[game.said[a].suit])[0] : undefined;
+  if (rival !== undefined) list.push({type:"hold", suit:mine.suit, with:rival});
+  // A solo comes after a proposal in the same suit that nobody took up.
+  if (!game.trou && mine && rival === undefined && may("solo6")) for (const suit of suits) for (const id of ["solo6", "solo7", "solo8"]) {
     if (above({id, suit})) list.push({type:"alone", id:id === "solo8" && game.high?.id === "small" ? "solo8small" : id, suit});
   }
   if (may("ab9")) for (const suit of suits) for (const id of ["ab9", "ab10", "ab11", "smallslam", "slam"]) {
@@ -179,6 +185,7 @@ export function speak(game, bid) {
     game.passed[me] = true;
     if (game.partner[me] !== null) game.passed[game.partner[me]] = true;
   } else if (type === "propose") game.said[me] = {type, suit};
+  else if (type === "hold") game.said[me] = {type:"propose", suit, held:true};
   else if (type === "join") {
     game.said[me] = {type:"alone", id};
     game.high = {id, takers:[...game.high.takers, me]};
@@ -234,13 +241,13 @@ export function contractMade(contract, takers, made, seat = null) {
   const tricks = teamTricks(contract, takers, made);
   return exact ? tricks === target : tricks >= target;
 }
-function whistPoints(contract, takers, made, rules) {
+function whistPoints(contract, takers, made, rules, doubled = false) {
   const entries = takers.map(seat => ({seat, tricks:made[seat], ...(byId[contract].outcomeOnly ? {won:contractMade(contract, takers, made, seat)} : {})}));
-  return calculate(byId[contract], entries, teamTricks(contract, takers, made), false, rules?.overrides?.[contract]);
+  return calculate(byId[contract], entries, teamTricks(contract, takers, made), doubled, rules?.overrides?.[contract]);
 }
 export function pointsOf(game) {
   if (game.kind === "rikiki") return game.bids.map((bid, seat) => rikikiPoints(bid, game.made[seat], pointRules(game.rules)));
-  return game.contract && game.phase === "end" ? whistPoints(game.contract, game.takers, game.made, game.rules) : everyone.map(() => 0);
+  return game.contract && game.phase === "end" ? whistPoints(game.contract, game.takers, game.made, game.rules, game.doubled) : everyone.map(() => 0);
 }
 const pointRules = ({success = 10, trick = 2, miss = 2} = {}) => ({success, trick, miss});
 
@@ -566,20 +573,31 @@ export function weighBids(view, options, worlds, random) {
     if (type === "pass") return row;
     const contract = option.id ?? "duo8";
     const mine = suit == null ? 0 : inSuit(view.hand, suit);
-    if ((type === "propose" || type === "alone" && suit != null) && mine < 5 || suit == null && high > 5) return {...row, value:-20};
+    if ((["propose", "hold"].includes(type) || type === "alone" && suit != null) && mine < 5 || suit == null && high > 5) return {...row, value:-20};
     const played = type === "propose" ? run("propose" + suit, hands => [view.seat, helper(view, hands, suit)], contract, suit, view.first)
-      : type === "accept" || type === "raise" ? run("pair" + suit, () => [option.with, view.seat], contract, suit, view.first)
+      : ["accept", "raise", "hold"].includes(type) ? run("pair" + suit, () => [option.with, view.seat], contract, suit, view.first)
       : type === "join" ? run("join", () => [option.with, view.seat], contract, null, view.first)
       : family(contract) === "misery" ? run(contract, () => [view.seat], contract, null, view.first)
       : run(family(contract) + suit, () => [view.seat], contract, suit, leads(contract) ? view.seat : view.first);
     for (const {takers, made} of played) score(view, row, made, contract, takers);
-    return average([row], played.length)[0];
+    average([row], played.length);
+    // A hand good enough to play alone has to be proposed first.
+    if (["propose", "hold"].includes(type)) {
+      const alone = run("solo" + suit, () => [view.seat], "solo6", suit, view.first);
+      for (const id of ["solo6", "solo7", "solo8"]) {
+        const other = {value:0, hit:0};
+        for (const {takers, made} of alone) score(view, other, made, id, takers);
+        average([other], alone.length);
+        if (other.value - margins.alone > row.value) Object.assign(row, {value:other.value - margins.alone, hit:other.hit});
+      }
+    }
+    return row;
   });
 }
 
 // ---- The players run by the app. `boldness`: −1 careful, 0 even, 1 daring.
 // Alone, they keep a margin; as a pair they dare a little more, or too many deals would be passed.
-const margins = {pass:0, propose:-1, accept:-2.5, raise:1, alone:2, join:2};
+const margins = {pass:0, propose:-1, hold:-1, accept:-2.5, raise:1, alone:2, join:2};
 // The better the others play, the more often they break a misère that looked safe in the quick play above.
 const risky = {small:11, large:20, largetrou:20, piccolo:17};
 const danger = {easy:.6, normal:.7, hard:1};

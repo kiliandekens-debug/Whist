@@ -112,7 +112,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       draw();
       return;
     }
-    game = deal(kind, match.plan[at], (match.dealer + at) % 4, match.seed + at * 977, match.rules);
+    game = deal(kind, match.plan[at], (match.dealer + at) % 4, match.seed + at * 977, match.rules, match.doubled === true);
     random = randomFrom(match.seed + at);
     tip = suit = mistake = shown = latest = null;
     more = false;
@@ -152,6 +152,9 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   function closeDeal() {
     const {match} = state;
     match.rounds.push(pointsOf(game));
+    // Everyone passed: that deal is played again by the next dealer, and counts double.
+    if (game.phase === "passed") match.plan = [...match.plan, game.cards];
+    match.doubled = game.phase === "passed";
     if (match.daily && state.daily?.date !== match.seed) state.daily = {date:match.seed, points:match.rounds[0][0]};
     if (!match.daily && match.rounds.length === match.plan.length) {
       const sums = totals();
@@ -194,7 +197,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     } else {
       // Judged the way the others judge their own hands.
       const best = adviseBid(view, choices(game), 120, steady(), state.match.level);
-      if (best.suit != null && ["propose", "alone"].includes(best.type)) suit = best.suit;
+      if (best.suit != null && ["propose", "alone", "hold"].includes(best.type)) suit = best.suit;
       tip = {choice:best, text:best.type === "pass" ? "Passe : aucun contrat ne vaut le risque." : `${bidName(best)}. ${best.appeal > 4 ? "Ta main s’y prête bien." : "C’est jouable, sans garantie."}`};
       if (best.type === "alone" && !basic.includes(best.id)) more = true;
     }
@@ -202,7 +205,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   }
 
   // ---- Words
-  const bidName = bid => bid.type === "pass" ? "Passe" : bid.type === "propose" ? "Propose " + suitNames[bid.suit]
+  const bidName = bid => bid.type === "pass" ? "Passe" : bid.type === "propose" ? "Propose " + suitNames[bid.suit] : bid.type === "hold" ? "Maintiens " + suitNames[bid.suit]
     : bid.type === "accept" ? `Suis ${names[bid.with]} à ${suitNames[bid.suit]}${bid.id === "duo8" ? "" : ", " + contractName(bid.id)}`
     : bid.type === "raise" ? `Monte à ${contractName(bid.id)}` : bid.type === "join" ? `${contractName(bid.id)} avec ${names[bid.with]}`
     : contractName(bid.id) + (bid.suit == null ? "" : " à " + suitNames[bid.suit]);
@@ -217,7 +220,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       const bid = game.log.findLast(item => item.seat === seat);
       if (!bid) return ["", seat === game.dealer ? "distribue" : habits[seat]];
       if (bid.type === "pass") return ["", "passe"];
-      return ["is-set", bid.type === "trou" ? "trou" : bid.type === "with" ? "avec " + (game.trou.taker ? names[game.trou.taker] : "toi") : bid.type === "propose" ? "propose" + signOf(bid.suit)
+      return ["is-set", bid.type === "trou" ? "trou" : bid.type === "with" ? "avec " + (game.trou.taker ? names[game.trou.taker] : "toi") : ["propose", "hold"].includes(bid.type) ? (bid.type === "hold" ? "maintient" : "propose") + signOf(bid.suit)
         : contractName(bid.id) + signOf(bid.suit)];
     }
     return [game.takers.includes(seat) ? "is-good" : "is-set", `${game.made[seat]} pli${plural(game.made[seat])}`];
@@ -231,10 +234,10 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       const total = sum(game.bids);
       return [match.daily ? "Donne du jour" : `Donne ${at} sur ${match.plan.length}`, `${game.cards} carte${plural(game.cards)}, ${game.phase === "bid" ? (game.dealer ? names[game.dealer] + " distribue" : "tu distribues") : `${total} annoncé${plural(total)} en tout`}`];
     }
-    if (!game.contract) return [`Tour ${at} sur ${match.plan.length}`, game.high ? `${contractName(game.high.id)}${game.high.suit == null ? "" : " à " + suitNames[game.high.suit]} : ${people(game.high.takers)}` : "Les annonces"];
+    if (!game.contract) return [`Tour ${at} sur ${match.plan.length}`, (game.doubled ? "Donne double. " : "") + (game.high ? `${contractName(game.high.id)}${game.high.suit == null ? "" : " à " + suitNames[game.high.suit]} : ${people(game.high.takers)}` : "Les annonces")];
     const {target} = byId[game.contract];
     const tricks = sum(game.takers.map(seat => game.made[seat]));
-    return [contractName(game.contract), `${capital(people(game.takers))}, ${target ? `${tricks} pli${plural(tricks)} sur ${target}` : "aucun pli à faire"}`];
+    return [contractName(game.contract), `${capital(people(game.takers))}, ${target ? `${tricks} pli${plural(tricks)} sur ${target}` : "aucun pli à faire"}${game.doubled ? ", double" : ""}`];
   }
   function message() {
     if (tip) return tip.text;
@@ -266,18 +269,19 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   function auctionPad() {
     const list = choices(game);
     const same = bid => tip?.choice && ["type", "id", "suit", "with"].every(field => bid[field] === tip.choice[field]);
-    const button = (bid, span, label = null) => keyButton("solo-bid", list.indexOf(bid), label ?? (bid.type === "propose" ? "Proposer" : bid.type === "alone" ? contractName(bid.id) : bidName(bid).replace("Suis", "Suivre").replace("Monte", "Monter")), {on:null, span, hint:same(bid)});
-    const suited = list.filter(bid => ["propose", "alone"].includes(bid.type) && bid.suit != null);
+    const button = (bid, span, label = null) => keyButton("solo-bid", list.indexOf(bid), label ?? (bid.type === "propose" ? "Proposer" : bid.type === "hold" ? "Maintenir" + signOf(bid.suit) : bid.type === "alone" ? contractName(bid.id) : bidName(bid).replace("Suis", "Suivre").replace("Monte", "Monter")), {on:null, span, hint:same(bid)});
+    const suited = list.filter(bid => ["propose", "alone", "hold"].includes(bid.type) && bid.suit != null);
     const open = suitOrder.filter(value => suited.some(bid => bid.suit === value));
     if (!open.includes(suit)) suit = open.toSorted((a, b) => game.hands[0].filter(card => suitOf(card) === b).length - game.hands[0].filter(card => suitOf(card) === a).length)[0] ?? null;
-    const own = list.filter(bid => ["propose", "alone"].includes(bid.type) && (bid.suit == null || bid.suit === suit));
-    const isBasic = bid => bid.type === "propose" || basic.includes(bid.id);
+    const own = list.filter(bid => ["propose", "alone", "hold"].includes(bid.type) && (bid.suit == null || bid.suit === suit));
+    const isBasic = bid => ["propose", "hold"].includes(bid.type) || basic.includes(bid.id);
     const first = own.filter(isBasic);
     const rest = own.filter(bid => !isBasic(bid));
     const visible = more || !first.length ? [...first, ...rest] : first;
     const partners = list.filter(bid => ["accept", "raise", "join"].includes(bid.type));
     const said = game.said[0];
-    const note = game.trou ? "Il faut plus fort qu’un trou." : said?.type === "propose" ? "Personne ne t’a suivi. Seul, ou passe ?" : said ? "Quelqu’un est passé devant. Tu montes ?" : open.length > 1 ? "Choisis une couleur, puis ton contrat." : "Il faut plus fort pour prendre la main.";
+    const holding = list.some(bid => bid.type === "hold");
+    const note = game.trou ? "Il faut plus fort qu’un trou." : said?.type === "propose" ? holding ? "Une couleur plus haute est annoncée. Tu maintiens la tienne ?" : game.high ? "Il faut plus fort pour jouer seul." : "Personne ne t’a suivi. Seul, ou passe ?" : said ? "Quelqu’un est passé devant. Tu montes ?" : open.length > 1 ? "Choisis une couleur, puis ton contrat." : "Il faut plus fort pour prendre la main.";
     return ask("Tu annonces ?", note) + (open.length > 1 ? suitKeys("solo-suit", suit, open) : "") +
       `<div class="contracts">${visible.map(bid => button(bid, 2, open.length === 1 && bid.suit != null && bid.type === "alone" ? contractName(bid.id) + signOf(bid.suit) : null)).join("")}${partners.map((bid, index) => button(bid, partners.length % 2 && index === partners.length - 1 ? 6 : 3)).join("")}
       ${rest.length && first.length ? keyButton("solo-more", "", more ? "Moins de contrats" : "Plus de contrats", {on:null, span:3}) : ""}${button(list[0], rest.length && first.length ? 3 : 6, "Passer")}</div>`;
@@ -330,7 +334,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       : `<section class="solo-box"><h2>Rien à redire</h2><p>L’app n’a pas trouvé de carte nettement meilleure que les tiennes. Le reste, c’est la chance.</p></section>`;
     const order = [0, 1, 2, 3].sort((a, b) => points[b] - points[a]);
     const noteFor = seat => passed ? "" : kind === "rikiki" ? `${game.made[seat]} pli${plural(game.made[seat])}, annoncé ${game.bids[seat]}` : `${game.made[seat]} pli${plural(game.made[seat])}${game.takers.includes(seat) ? ", au contrat" : ""}`;
-    return `<section class="screen play solo-page" data-kind="${kind}">${gameArt(kind)}<div class="wrap narrow">${topBar([name, passed ? "Aucun point, on redistribue." : "La donne, cartes ouvertes"])}${review}
+    return `<section class="screen play solo-page" data-kind="${kind}">${gameArt(kind)}<div class="wrap narrow">${topBar([name, passed ? "On redonne, et la donne suivante compte double." : "La donne, cartes ouvertes"])}${review}
       <ol class="solo-hands" role="list">${order.map(seat => `<li><div>${avatar(seat)}<strong>${names[seat]}<small>${noteFor(seat)}</small></strong><b>${signed(points[seat])}</b></div><p>${sorted(game.start[seat]).map(small).join("")}</p></li>`).join("")}</ol></div>
       <div class="solo-foot"><div class="wrap narrow">${passed || match.counted ? "" : '<button class="btn on-field" data-action="solo-again">Rejouer la donne</button>'}<button class="btn primary" data-action="solo-next">${match.rounds.length < match.plan.length ? "Donne suivante" : "Résultat"}</button></div></div></section>`;
   }
@@ -348,7 +352,10 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   const segmented = (label, action, options, current) => `<div><p class="legend" id="${action}">${label}</p><div class="segmented" role="group" aria-labelledby="${action}">${Object.entries(options).map(([value, name]) => `<button type="button" data-action="${action}" data-value="${value}" aria-pressed="${value === current}">${name}</button>`).join("")}</div></div>`;
   const houseRules = {
     rikiki:["Trois adversaires, quatre joueurs en tout. La carte retournée donne l’atout.", "Les points et la contrainte du donneur sont ceux de ta dernière partie de Rikiki."],
-    whist:["On propose une couleur, on suit, ou on joue seul. Qui est dépassé peut monter ou passer. Si tout le monde passe, on redistribue.",
+    whist:["On propose d’abord une couleur. Si personne ne suit, on part en solo dans cette couleur, ou on passe.",
+      "Une couleur plus haute est annoncée ? On peut maintenir la sienne. L’autre passe, suit, ou part en solo dans la sienne.",
+      "Tout le monde passe : on redonne, et la donne suivante compte double. Elle reste à ×2 si tout le monde passe encore.",
+      "Une misère ou une abondance s’annonce directement. Qui est dépassé peut monter ou passer.",
       "Trois as dans une main : c’est un trou, annoncé d’office. Le joueur qui a le dernier as est son partenaire et choisit l’atout. Il faut 9 plis.",
       "Petite misère : chacun écarte une carte. Grande misère : 13 cartes, sans étaler son jeu. Deux joueurs peuvent jouer la même misère.",
       "Abondance et chelem : le déclarant choisit l’atout et entame. Pour le reste, c’est le joueur après le donneur.",
@@ -402,6 +409,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       "solo-again"() {
         if (screen !== "deal" || state.match.counted) return;
         state.match.rounds.pop();
+        state.match.doubled = game.doubled;
         nextDeal();
       },
       "solo-tip"() { if (["bid", "trump", "play", "discard"].some(acting)) advise(); },

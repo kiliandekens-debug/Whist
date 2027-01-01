@@ -86,12 +86,48 @@ test("a proposal nobody answers leaves the choice to play alone or pass", () => 
   assert.deepEqual(pointsOf(game), [0, 0, 0, 0]);
 });
 
+test("a solo only comes after a proposal nobody took up", () => {
+  const game = table();
+  const solos = () => choices(game).filter(item => item.id?.startsWith("solo"));
+  assert.equal(solos().length, 0);
+  bid(game, {type:"propose", suit:clubs});
+  assert.equal(solos().length, 0);
+  // Someone announces a higher suit: hold on to this one first, and let them answer.
+  bid(game, {type:"propose", suit:hearts});
+  pass(game); pass(game);
+  assert.equal(solos().length, 0);
+  bid(game, {type:"hold"});
+  assert.equal(game.turn, 1);
+  assert.ok(choices(game).some(item => item.type === "accept" && item.suit === clubs && item.with === 0));
+  assert.ok(!choices(game).some(item => item.type === "hold"));
+  pass(game);
+  assert.equal(game.turn, 0);
+  assert.deepEqual(solos().map(({id, suit}) => [id, suit]), [["solo6", clubs], ["solo7", clubs], ["solo8", clubs]]);
+  bid(game, {type:"alone", id:"solo6"});
+  assert.deepEqual([game.phase, game.contract, game.trump, game.takers], ["play", "solo6", clubs, [0]]);
+});
+
+test("a held suit can still be answered by the one who spoke higher", () => {
+  const game = table();
+  bid(game, {type:"propose", suit:clubs});
+  bid(game, {type:"propose", suit:hearts});
+  pass(game); pass(game);
+  bid(game, {type:"hold"});
+  bid(game, {type:"accept", suit:clubs});
+  assert.deepEqual([game.phase, game.contract, game.trump, game.takers], ["play", "duo8", clubs, [0, 1]]);
+});
+
+test("the deal after one that everyone passed counts double", () => {
+  const points = doubled => pointsOf(Object.assign(deal("whist", 13, 0, 1, {}, doubled), {phase:"end", contract:"duo8", takers:[0, 1], made:[5, 4, 2, 2]}));
+  assert.deepEqual(points(true), points(false).map(value => value * 2));
+});
+
 test("the ladder: a weaker contract can no longer be said", () => {
   const game = table({piccolo:true});
   bid(game, {type:"alone", id:"small"});
   const ids = choices(game).map(item => item.id);
   assert.ok(!ids.includes("solo6") && !ids.includes("solo8"));
-  assert.ok(["solo8small", "piccolo", "large", "ab9", "slam"].every(id => ids.includes(id)));
+  assert.ok(["piccolo", "large", "ab9", "slam"].every(id => ids.includes(id)));
   assert.throws(() => speak(game, {type:"alone", id:"solo6", suit:hearts}));
   assert.ok(!choices(table()).some(item => item.id === "piccolo"));
 });
@@ -131,8 +167,9 @@ test("three aces are announced, and only stronger contracts go over them", () =>
 
 test("points follow the barème of the notebook", () => {
   const game = table({overrides:{solo6:{win:30, loss:30}}});
-  bid(game, {type:"alone", id:"solo6", suit:hearts});
+  bid(game, {type:"propose", suit:hearts});
   pass(game); pass(game); pass(game);
+  bid(game, {type:"alone", id:"solo6", suit:hearts});
   finish(game);
   assert.ok(Math.abs(pointsOf(game)[0]) >= 30);
 });
