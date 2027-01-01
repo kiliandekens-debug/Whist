@@ -640,3 +640,113 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
   *,*::before,*::after {animation-duration:0s!important;transition-duration:0s!important}
   .suit-burst {display:none}
 }
+
+/* Playing alone against the app */
+.solo-link {align-self:flex-start;margin-top:-4px}
+.solo-lobby > .wrap {gap:16px}
+.solo-rivals {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.solo-rivals li {display:grid;justify-items:center;gap:2px;padding:12px 4px 10px;border-radius:20px;background:#0003}
+.solo-rivals .avatar {width:42px;height:42px;margin-bottom:5px}
+.solo-rivals small,.solo-page small {color:var(--on-field-soft)}
+.solo-rules {border-radius:18px;background:var(--well);padding:2px 18px}
+.solo-rules summary {display:flex;align-items:center;justify-content:space-between;min-height:46px;font-weight:600;cursor:pointer;list-style:none}
+.solo-rules summary::-webkit-details-marker {display:none}
+.solo-rules[open] summary svg {rotate:180deg}
+.solo-rules ul {display:grid;gap:10px;padding-bottom:16px;font-size:15px;color:var(--on-field-soft)}
+.solo-table {--card-width:62px;--card-height:88px}
+.solo-table > .wrap {max-width:560px}
+.solo-table .field-bar {gap:12px}
+.solo-scores {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.solo-scores li {display:grid;justify-items:center;padding:5px 2px 6px;border-radius:14px;background:#0003;font-size:14px;font-weight:600}
+.solo-scores b {font:800 20px/1.1 var(--display)}
+.solo-felt {
+  position:relative;flex:1 1 0;display:grid;grid-template:auto minmax(0,1fr) / 96px minmax(0,1fr) 96px;min-height:200px;width:100%;max-width:560px;margin-inline:auto;padding:8px 8px 4px;
+}
+.seat {display:flex;flex-direction:column;align-items:center;align-self:center;gap:4px;min-width:0;text-align:center}
+.seat strong {font-size:15px;font-weight:600;line-height:1.25}
+:is(.seat,.solo-line) small {
+  display:block;min-height:22px;padding:2px 9px;border-radius:11px;font-size:13.5px;font-weight:600;line-height:18px;color:var(--on-field-soft);white-space:nowrap;
+}
+:is(.seat,.solo-line) small.is-set {background:#fff;color:#13211a}
+:is(.seat,.solo-line) small.is-good {background:var(--accent);color:var(--on-accent)}
+.seat small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
+.seat .avatar,.solo-line .avatar {position:relative;width:44px;height:44px}
+.solo-line .avatar {width:36px;height:36px}
+.seat.is-turn .avatar {box-shadow:0 0 0 3px var(--field),0 0 0 6px var(--accent)}
+.seat1 {grid-area:2/1}
+.seat2 {grid-area:1/1/2/4;flex-direction:row;justify-content:center;gap:10px;text-align:left}
+.seat3 {grid-area:2/3}
+.solo-trick {grid-area:2/2;position:relative}
+/* While the players speak there are no cards to show, so they sit side by side. */
+.solo-felt.is-talking {grid-template:minmax(0,1fr) auto / repeat(3,minmax(0,1fr));min-height:92px}
+.is-talking .seat {grid-area:1/auto;flex-direction:column;gap:4px;text-align:center}
+.is-talking .solo-trick {display:none}
+.solo-trump {
+  position:absolute;z-index:1;top:8px;right:14px;display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:16px;background:#fff;color:#13211a;font-size:15px;font-weight:700;
+}
+.solo-trump span {display:grid}
+.solo-trump svg {width:18px;height:18px}
+.is-talking .solo-trump {position:static;grid-area:2/1/3/4;justify-self:center;margin-top:6px}
+.card {position:relative;display:block;width:var(--card-width);height:var(--card-height);border-radius:10px;background:#fff;color:#15172b;text-align:left;box-shadow:0 1px 5px #0006}
+.red-card {color:#c9281a}
+.card b {position:absolute;left:7px;top:4px;font:800 24px/1 var(--display)}
+.card svg {position:absolute;left:6px;top:29px;width:17px;height:17px}
+.card svg + svg {left:auto;top:auto;right:6px;bottom:7px;width:32px;height:32px}
+.solo-trick .card {position:absolute;left:50%;top:50%}
+.solo-trick .is-new {animation:card-in 220ms ease-out}
+@keyframes card-in {from {opacity:0;scale:1.25}}
+.solo-trick .is-best {box-shadow:0 0 0 3px var(--accent),0 3px 10px #0006}
+.card.from0 {translate:-50% -8%}
+.card.from1 {translate:-104% -56%}
+.card.from2 {translate:-50% -96%}
+.card.from3 {translate:4% -56%}
+.solo-hand {flex:none;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+.solo-table:has(> .pad) .solo-hand {padding-bottom:14px}
+.solo-line {display:flex;align-items:center;gap:10px;min-height:54px}
+.solo-line p {flex:1;min-width:0;font-weight:600;line-height:1.25}
+.hand-row {display:flex;justify-content:center;padding-top:10px}
+/* The cards overlap when they do not fit; the last one always shows whole. */
+.hand-row button {position:relative;flex:0 1 calc(var(--card-width) + 4px);min-width:0;height:var(--card-height);padding:0;border:0;border-radius:10px;background:none;transition:translate 120ms}
+.hand-row button:last-child {flex:0 0 var(--card-width)}
+.hand-row .card {position:absolute;left:0;top:0}
+.hand-row + .hand-row {margin-top:-34px}
+.hand-row .is-shut .card {filter:brightness(.62)}
+.hand-row .is-tip {z-index:1;translate:0 -10px}
+.hand-row .is-tip .card {box-shadow:0 0 0 4px var(--accent)}
+.solo-table .pad {gap:10px;grid-auto-rows:max-content}
+.solo-table .target {box-shadow:inset 0 0 0 3px var(--accent)}
+.solo-suits button {display:grid;place-items:center;height:46px}
+.solo-suits span {display:grid}
+.red-suit {color:var(--negative)}
+.solo-table .contracts svg {width:15px;height:15px;margin-left:5px;vertical-align:-2px}
+.solo-table .contracts .red-card {color:var(--negative)}
+.solo-page > .wrap {flex:1;padding-bottom:16px}
+.solo-page h1 {font-size:25px}
+.solo-page .solo-result {margin-top:14px;font-size:54px;line-height:.95;letter-spacing:-.02em}
+.solo-result + .field-note {margin-top:10px}
+.solo-box,.solo-hands li {margin-top:12px;padding:13px 16px;border-radius:20px;background:#0003}
+.solo-box h2 {margin-bottom:6px;font-size:20px}
+.solo-hands div {display:flex;align-items:center;gap:12px}
+.solo-hands strong {flex:1;min-width:0;font-weight:600}
+.solo-hands small {display:block}
+.solo-hands b {font:800 25px/1 var(--display)}
+.solo-hands p {display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+.solo-hands i {display:inline-flex;align-items:center;gap:2px;padding:3px 6px;border-radius:7px;background:#fff;font:700 14px/1.2 var(--display);color:#15172b}
+.solo-hands i.red-card {color:#c9281a}
+.solo-hands i svg {width:12px;height:12px}
+.solo-foot {position:sticky;bottom:0;z-index:2;background:var(--field);padding-block:12px max(18px,env(safe-area-inset-bottom))}
+.solo-foot .wrap {display:flex;gap:10px}
+.solo-foot .primary {flex:1}
+@media (min-height:480px) {
+  body:has(.solo-table) {height:100dvh;min-height:0}
+  body:has(.solo-table) :is(#app,.play) {min-height:0}
+}
+@media (max-height:700px) {
+  .solo-felt {min-height:170px}
+  .solo-table:has(> .pad) .solo-scores {display:none}
+  .solo-felt.is-talking {min-height:80px}
+  .is-talking .avatar {width:36px;height:36px}
+  .solo-trick .card {scale:.86}
+  .hand-row + .hand-row {margin-top:-46px}
+  .solo-table .contracts button,.solo-suits button {min-height:42px;height:42px}
+}

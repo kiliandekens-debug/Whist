@@ -1,0 +1,421 @@
+// The screens for playing alone against three players run by the app.
+// These games stay on this device: they never reach the notebook, its history or its rankings.
+import {byId} from "./score.mjs";
+import {levels, deal, suitOf, rankOf, winnerOf, playable, play, closedTo, announce, choices, speak, chooseTrump, discard, contractMade, pointsOf, viewFor,
+  randomFrom, weighCards, weighAnnouncements, weighDiscards, weighTrumps, adviseBid, takeTurn, putAside} from "./engine.mjs";
+
+const names = ["Toi", "Annie", "Bob", "Cathy"];
+const habits = ["", "prudente", "audacieux", "équilibrée"];
+const boldness = [0, -1, 1, 0];
+const suitNames = ["trèfle", "carreau", "cœur", "pique"];
+const suitShapes = ["club", "diamond", "heart", "spade"];
+const suitOrder = [2, 1, 0, 3];
+const isRed = suit => suit === 1 || suit === 2;
+const rankSigns = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "V", "D", "R", "A"];
+const rankNames = ["le 2", "le 3", "le 4", "le 5", "le 6", "le 7", "le 8", "le 9", "le 10", "le valet", "la dame", "le roi", "l’as"];
+const levelNames = {easy:"Facile", normal:"Normal", hard:"Fort"};
+const climb = most => Array.from({length:most}, (_, index) => index + 1);
+const plans = {
+  rikiki:{short:climb(7), long:[...climb(8), ...climb(7).reverse()]},
+  whist:{short:Array(8).fill(13), long:Array(16).fill(13)},
+};
+const planNames = {rikiki:{short:"1 à 7 cartes", long:"1 à 8 et retour"}, whist:{short:"8 tours", long:"16 tours"}};
+const cardName = card => rankNames[rankOf(card)] + " de " + suitNames[suitOf(card)];
+// Shorter than in the barème, to fit on a key.
+const shortNames = {solo8small:"Solo 8", largetrou:"Grande misère", smallslam:"Petit chelem", slam:"Chelem"};
+const contractName = id => shortNames[id] ?? byId[id].label;
+const sum = values => values.reduce((total, value) => total + value, 0);
+const today = () => {
+  const now = new Date();
+  return now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+};
+// Sorted for the eye: colours alternate, high cards first.
+const sorted = hand => [...hand].sort((a, b) => [1, 0, 2, 3][suitOf(b)] - [1, 0, 2, 3][suitOf(a)] || b - a);
+const chance = hit => {
+  const times = Math.round(hit * 10);
+  return times <= 0 ? "presque jamais" : times >= 10 ? "presque toujours" : `environ ${times} fois sur 10`;
+};
+
+// What was kept on the device, or a fresh start if it cannot be read.
+export function readSolo(text) {
+  const fresh = {level:"normal", length:"short", match:null, record:{whist:[0, 0], rikiki:[0, 0]}, daily:null};
+  try {
+    const {level, length, match, record, daily} = JSON.parse(text) ?? {};
+    const pair = value => Array.isArray(value) && value.length === 2 && value.every(Number.isInteger) ? value : [0, 0];
+    const whole = match && plans[match.kind] && levels[match.level] && Number.isInteger(match.seed) && Number.isInteger(match.dealer) && Array.isArray(match.plan) && match.plan.length &&
+      match.plan.every(cards => Number.isInteger(cards) && cards > 0 && cards <= 13) && Array.isArray(match.rounds) && match.rounds.every(round => Array.isArray(round) && round.length === 4 && round.every(Number.isFinite));
+    return {
+      level:levels[level] ? level : fresh.level, length:length === "long" ? "long" : "short", match:whole ? {...match, rules:match.rules ?? {}} : null,
+      record:{whist:pair(record?.whist), rikiki:pair(record?.rikiki)}, daily:Number.isInteger(daily?.date) && Number.isFinite(daily?.points) ? {date:daily.date, points:daily.points} : null,
+    };
+  } catch { return fresh; }
+}
+
+// `ui` holds the drawing helpers of the app, `rulesFor(kind)` the points this notebook is set to.
+export function createSolo({app, render, isOpen, rulesFor, ui}) {
+  const {shape, icon, avatar, gameArt, roundButton, signed, plural} = ui;
+  const key = "whist-solo-v1";
+  let text = null;
+  try { text = localStorage.getItem(key); } catch {}
+  const state = readSolo(text);
+  const save = () => { try { localStorage.setItem(key, JSON.stringify(state)); } catch {} };
+  let screen = "lobby";
+  let kind = "whist";
+  let game = null;
+  let random = null;
+  let tip = null;
+  let suit = null;
+  let more = false;
+  // The costliest card the person played in this deal.
+  let mistake = null;
+  // The trick that has just ended stays on the table for a moment.
+  let shown = null;
+  let latest = null;
+  let run = 0;
+  let hurry = () => {};
+  const live = document.createElement("div");
+  live.className = "sr-only";
+  live.setAttribute("role", "status");
+  document.body.append(live);
+
+  const wait = time => new Promise(resolve => {
+    const timer = setTimeout(resolve, time);
+    hurry = () => { clearTimeout(timer); resolve(); };
+  });
+  const totals = () => names.map((_, seat) => sum(state.match.rounds.map(round => round[seat])));
+  const unfinished = () => !!state.match && !state.match.daily && state.match.rounds.length < state.match.plan.length;
+  const atTable = () => screen === "table" && game;
+  function draw() {
+    if (!isOpen()) return;
+    const held = document.activeElement?.closest?.("#app [data-action]");
+    const same = held && `[data-action="${held.dataset.action}"]${held.dataset.value === undefined ? "" : `[data-value="${CSS.escape(held.dataset.value)}"]`}`;
+    render();
+    if (same) app.querySelector(same)?.focus({preventScroll:true, focusVisible:false});
+    const said = atTable() ? message() : "";
+    if (live.textContent !== said) live.textContent = said;
+  }
+
+  // ---- The course of a game
+  function start(daily = false) {
+    const seed = daily ? today() : Math.floor(Math.random() * 1e9);
+    state.match = {kind, daily, level:daily ? "hard" : state.level, seed, dealer:seed % 4, plan:daily ? [8] : plans[kind][state.length], rounds:[], rules:daily ? {} : rulesFor(kind)};
+    nextDeal();
+  }
+  // A deal follows from its seed, so coming back to a game starts the same deal again.
+  function nextDeal() {
+    const {match} = state;
+    const at = match.rounds.length;
+    kind = match.kind;
+    if (at >= match.plan.length) {
+      screen = "result";
+      save();
+      draw();
+      return;
+    }
+    game = deal(kind, match.plan[at], (match.dealer + at) % 4, match.seed + at * 977, match.rules);
+    random = randomFrom(match.seed + at);
+    tip = suit = mistake = shown = latest = null;
+    more = false;
+    screen = "table";
+    save();
+    void proceed();
+  }
+  const mine = () => game.phase === "discard" ? game.out[0] === null : ["bid", "trump", "play"].includes(game.phase) && game.turn === 0;
+  // Lets the others act until it is the person's turn, or the deal is over.
+  async function proceed() {
+    const id = ++run;
+    const stopped = () => id !== run || !isOpen();
+    while (!stopped()) {
+      if (game.phase === "passed" || game.phase === "end") {
+        draw();
+        await wait(game.phase === "passed" ? 1100 : 400);
+        if (stopped()) return;
+        closeDeal();
+        return;
+      }
+      if (game.phase === "discard") for (const seat of [1, 2, 3]) if (game.out[seat] === null) putAside(game, seat, state.match.level, random);
+      draw();
+      if (mine()) return;
+      await wait(game.phase === "play" ? 620 : 800);
+      if (stopped()) return;
+      if (takeTurn(game, state.match.level, random, boldness[game.turn]) !== null && await showTrick(stopped)) return;
+    }
+  }
+  async function showTrick(stopped) {
+    shown = game.history.at(-1);
+    draw();
+    await wait(1250);
+    if (stopped()) return true;
+    shown = null;
+    return false;
+  }
+  function closeDeal() {
+    const {match} = state;
+    match.rounds.push(pointsOf(game));
+    if (match.daily && state.daily?.date !== match.seed) state.daily = {date:match.seed, points:match.rounds[0][0]};
+    if (!match.daily && match.rounds.length === match.plan.length) {
+      const sums = totals();
+      const [played, won] = state.record[kind];
+      state.record[kind] = [played + 1, won + (sums[0] === Math.max(...sums))];
+      match.counted = true;
+    }
+    screen = "deal";
+    save();
+    draw();
+    window.scrollTo(0, 0);
+  }
+  // The same advice whenever it is asked twice in the same spot.
+  const steady = () => randomFrom(state.match.seed + 31 * game.history.length + game.log.length);
+  async function playMine(card) {
+    if (game.phase !== "play" || game.turn !== 0 || shown || !playable(game).includes(card)) return;
+    const rows = weighCards(viewFor(game, 0), 120, steady());
+    const row = rows.find(item => item.card === card);
+    const loss = rows[0].value - row.value;
+    if (loss > 1.5 && loss > (mistake?.loss ?? 0)) mistake = {loss, card, better:rows[0].card, trick:game.history.length + 1, hit:row.hit, could:rows[0].hit};
+    tip = null;
+    const id = ++run;
+    if (play(game, card) !== null && await showTrick(() => id !== run || !isOpen())) return;
+    if (id === run) void proceed();
+  }
+  function advise() {
+    const view = viewFor(game, 0);
+    if (game.phase === "play") {
+      const best = weighCards(view, 120, steady())[0];
+      tip = {card:best.card, text:`Joue ${cardName(best.card)}. ${kind === "rikiki" ? "Tu tombes juste" : game.takers.includes(0) ? "Ton contrat passe" : "Le contrat chute"} ${chance(best.hit)}.`};
+    } else if (game.phase === "discard") {
+      const best = weighDiscards(view, 60, steady())[0];
+      tip = {card:best.card, text:`Écarte ${cardName(best.card)}.`};
+    } else if (game.phase === "trump") {
+      const best = weighTrumps(view, 120, steady())[0];
+      tip = {suit:best.suit, text:`Choisis ${suitNames[best.suit]}.`};
+    } else if (kind === "rikiki") {
+      const best = weighAnnouncements(view, 200, steady())[0];
+      tip = {bid:best.bid, text:`Annonce ${best.bid}. Tu tombes juste ${chance(best.hit)}.`};
+    } else {
+      // Judged the way the others judge their own hands.
+      const best = adviseBid(view, choices(game), 120, steady(), state.match.level);
+      if (best.suit != null && ["propose", "alone"].includes(best.type)) suit = best.suit;
+      tip = {choice:best, text:best.type === "pass" ? "Passe : aucun contrat ne vaut le risque." : `${bidName(best)}. ${best.appeal > 4 ? "Ta main s’y prête bien." : "C’est jouable, sans garantie."}`};
+      if (best.type === "alone" && !basic.includes(best.id)) more = true;
+    }
+    draw();
+  }
+
+  // ---- Words
+  const bidName = bid => bid.type === "pass" ? "Passe" : bid.type === "propose" ? "Propose " + suitNames[bid.suit]
+    : bid.type === "accept" ? `Suis ${names[bid.with]} à ${suitNames[bid.suit]}${bid.id === "duo8" ? "" : ", " + contractName(bid.id)}`
+    : bid.type === "raise" ? `Monte à ${contractName(bid.id)}` : bid.type === "join" ? `${contractName(bid.id)} avec ${names[bid.with]}`
+    : contractName(bid.id) + (bid.suit == null ? "" : " à " + suitNames[bid.suit]);
+  const signOf = value => value == null ? "" : `<span class="${isRed(value) ? "red-card" : ""}"><span class="sr-only"> ${suitNames[value]}</span>${shape(suitShapes[value])}</span>`;
+  function noteOf(seat) {
+    if (kind === "rikiki") {
+      const bid = game.bids[seat];
+      if (bid === null) return ["", seat === game.dealer ? "distribue" : habits[seat]];
+      return game.phase === "bid" ? ["is-set", "annonce " + bid] : [game.made[seat] === bid ? "is-good" : "is-set", `${game.made[seat]} sur ${bid}`];
+    }
+    if (["bid", "trump", "passed"].includes(game.phase)) {
+      const bid = game.log.findLast(item => item.seat === seat);
+      if (!bid) return ["", seat === game.dealer ? "distribue" : habits[seat]];
+      if (bid.type === "pass") return ["", "passe"];
+      return ["is-set", bid.type === "trou" ? "trou" : bid.type === "with" ? "avec " + (game.trou.taker ? names[game.trou.taker] : "toi") : bid.type === "propose" ? "propose" + signOf(bid.suit)
+        : contractName(bid.id) + signOf(bid.suit)];
+    }
+    return [game.takers.includes(seat) ? "is-good" : "is-set", `${game.made[seat]} pli${plural(game.made[seat])}`];
+  }
+  const people = seats => seats.map(seat => seat ? names[seat] : "toi").sort((a, b) => (a === "toi") - (b === "toi")).join(" et ");
+  const capital = value => value[0].toUpperCase() + value.slice(1);
+  function title() {
+    const {match} = state;
+    const at = match.rounds.length + 1;
+    if (kind === "rikiki") {
+      const total = sum(game.bids);
+      return [match.daily ? "Donne du jour" : `Donne ${at} sur ${match.plan.length}`, `${game.cards} carte${plural(game.cards)}, ${game.phase === "bid" ? (game.dealer ? names[game.dealer] + " distribue" : "tu distribues") : `${total} annoncé${plural(total)} en tout`}`];
+    }
+    if (!game.contract) return [`Tour ${at} sur ${match.plan.length}`, game.high ? `${contractName(game.high.id)}${game.high.suit == null ? "" : " à " + suitNames[game.high.suit]} : ${people(game.high.takers)}` : "Les annonces"];
+    const {target} = byId[game.contract];
+    const tricks = sum(game.takers.map(seat => game.made[seat]));
+    return [contractName(game.contract), `${capital(people(game.takers))}, ${target ? `${tricks} pli${plural(tricks)} sur ${target}` : "aucun pli à faire"}`];
+  }
+  function message() {
+    if (tip) return tip.text;
+    if (game.phase === "passed") return "Tout le monde passe.";
+    if (shown) return shown.winner ? names[shown.winner] + " ramasse le pli." : "Le pli est à toi !";
+    if (game.phase === "discard") return "Écarte une carte, face cachée.";
+    if (game.phase === "end") return "";
+    if (game.turn) return names[game.turn] + " réfléchit.";
+    return game.phase !== "play" ? "À toi de parler." : game.trick.length ? "À toi de jouer." : "À toi d’entamer.";
+  }
+
+  // ---- Drawing
+  const cardFace = (card, extra = "") => `<span class="card ${isRed(suitOf(card)) ? "red-card" : ""} ${extra}"><b>${rankSigns[rankOf(card)]}</b>${shape(suitShapes[suitOf(card)])}${shape(suitShapes[suitOf(card)])}</span>`;
+  const topBar = ([name, note], action = "solo-lobby", label = "Quitter la table") => `<div class="field-bar">${roundButton(action, label, "back")}<div class="field-title"><h1>${name}</h1><p class="field-note">${note}</p></div></div>`;
+  const adviceButton = (style = "pad-button") => `<button type="button" class="${style}" data-action="solo-tip">Conseil</button>`;
+  const keyButton = (action, value, label, {on = false, off = false, span = 2, hint = false, name = ""} = {}) =>
+    `<button type="button" style="--span:${span}" data-action="${action}" data-value="${value}"${name ? ` aria-label="${name}"` : ""}${on === null ? "" : ` aria-pressed="${on}"`} class="${hint ? "target" : ""}" ${off ? "disabled" : ""}>${label}</button>`;
+  const suitKeys = (action, picked, allowed = suitOrder) => `<div class="keys solo-suits" style="--columns:4" role="group" aria-label="Couleur">${suitOrder.map(value => keyButton(action, value, `<span class="${isRed(value) && picked !== value ? "red-suit" : ""}">${shape(suitShapes[value])}</span>`, {on:picked === value, off:!allowed.includes(value), hint:tip?.suit === value, name:capital(suitNames[value])})).join("")}</div>`;
+  const ask = (name, note) => `<div class="ask"><h2 id="solo-pad">${name}<small>${tip ? tip.text : note}</small></h2>${adviceButton()}</div>`;
+  const basic = ["solo6", "solo7", "solo8", "solo8small", "small", "ab9"];
+
+  function announcePad() {
+    const shut = closedTo(game);
+    const total = sum(game.bids);
+    const columns = game.cards < 6 ? game.cards + 1 : Math.ceil((game.cards + 1) / 2);
+    return ask("Tu annonces ?", shut !== null ? `Tu distribues : ${shut} est interdit.` : `${total} annoncé${plural(total)} sur ${game.cards}`) +
+      `<div class="keys" style="--columns:${columns}">${Array.from({length:game.cards + 1}, (_, bid) => `<button type="button" data-action="solo-announce" data-value="${bid}" class="${tip?.bid === bid ? "target" : ""}${bid === shut ? " closed" : ""}" aria-label="${bid} pli${plural(bid)}${bid === shut ? ", interdit au donneur" : ""}" ${bid === shut ? "disabled" : ""}>${bid}</button>`).join("")}</div>`;
+  }
+  function auctionPad() {
+    const list = choices(game);
+    const same = bid => tip?.choice && ["type", "id", "suit", "with"].every(field => bid[field] === tip.choice[field]);
+    const button = (bid, span, label = null) => keyButton("solo-bid", list.indexOf(bid), label ?? (bid.type === "propose" ? "Proposer" : bid.type === "alone" ? contractName(bid.id) : bidName(bid).replace("Suis", "Suivre").replace("Monte", "Monter")), {on:null, span, hint:same(bid)});
+    const suited = list.filter(bid => ["propose", "alone"].includes(bid.type) && bid.suit != null);
+    const open = suitOrder.filter(value => suited.some(bid => bid.suit === value));
+    if (!open.includes(suit)) suit = open.toSorted((a, b) => game.hands[0].filter(card => suitOf(card) === b).length - game.hands[0].filter(card => suitOf(card) === a).length)[0] ?? null;
+    const own = list.filter(bid => ["propose", "alone"].includes(bid.type) && (bid.suit == null || bid.suit === suit));
+    const isBasic = bid => bid.type === "propose" || basic.includes(bid.id);
+    const first = own.filter(isBasic);
+    const rest = own.filter(bid => !isBasic(bid));
+    const visible = more || !first.length ? [...first, ...rest] : first;
+    const partners = list.filter(bid => ["accept", "raise", "join"].includes(bid.type));
+    const said = game.said[0];
+    const note = game.trou ? "Il faut plus fort qu’un trou." : said?.type === "propose" ? "Personne ne t’a suivi. Seul, ou passe ?" : said ? "Quelqu’un est passé devant. Tu montes ?" : open.length > 1 ? "Choisis une couleur, puis ton contrat." : "Il faut plus fort pour prendre la main.";
+    return ask("Tu annonces ?", note) + (open.length > 1 ? suitKeys("solo-suit", suit, open) : "") +
+      `<div class="contracts">${visible.map(bid => button(bid, 2, open.length === 1 && bid.suit != null && bid.type === "alone" ? contractName(bid.id) + signOf(bid.suit) : null)).join("")}${partners.map((bid, index) => button(bid, partners.length % 2 && index === partners.length - 1 ? 6 : 3)).join("")}
+      ${rest.length && first.length ? keyButton("solo-more", "", more ? "Moins de contrats" : "Plus de contrats", {on:null, span:3}) : ""}${button(list[0], rest.length && first.length ? 3 : 6, "Passer")}</div>`;
+  }
+  const trumpPad = () => ask("Trou ! Quel atout ?", `${names[game.trou.taker]} a les as. À deux, il vous faut 9 plis.`) + suitKeys("solo-trump", null);
+
+  function tableView() {
+    const trick = shown ? shown.trick : game.trick;
+    const best = trick.length ? winnerOf(trick, game.trump) : null;
+    const yours = mine() && !shown;
+    const pad = yours && ["bid", "trump"].includes(game.phase);
+    const talking = ["bid", "trump", "passed"].includes(game.phase);
+    const allowed = yours && game.phase === "play" ? playable(game) : game.hands[0];
+    const arrived = trick.at(-1) ?? null;
+    const fresh = arrived !== latest;
+    latest = arrived;
+    const hand = sorted(game.hands[0]);
+    const half = Math.ceil(hand.length / 2);
+    const rows = hand.length > 7 ? [hand.slice(0, half), hand.slice(half)] : [hand];
+    const sums = totals();
+    const top = Math.max(...sums);
+    const place = seat => {
+      const [style, note] = noteOf(seat);
+      return `<div class="seat seat${seat}${!shown && ["bid", "trump", "play"].includes(game.phase) && game.turn === seat ? " is-turn" : ""}${game.dealer === seat ? " is-dealer" : ""}">${avatar(seat)}<strong>${names[seat]}<small class="${style}">${note}</small></strong></div>`;
+    };
+    const trump = game.turned !== null ? `<p class="solo-trump">Atout ${rankSigns[rankOf(game.turned)]}${signOf(game.trump)}</p>` : game.contract && game.trump >= 0 ? `<p class="solo-trump">Atout${signOf(game.trump)}</p>` : "";
+    const [style, note] = noteOf(0);
+    const spoken = kind === "rikiki" ? game.bids[0] !== null : game.log.some(item => item.seat === 0);
+    return `<section class="screen play solo-table" data-kind="${kind}">${gameArt(kind)}
+      <div class="wrap">${topBar(title())}
+        ${state.match.daily ? "" : `<ol class="solo-scores" role="list" aria-label="Scores">${sums.map((points, seat) => `<li class="${state.match.rounds.length && points === top ? "is-first" : ""}"><span>${names[seat]}</span><b>${signed(points)}</b></li>`).join("")}</ol>`}</div>
+      <div class="solo-felt${talking ? " is-talking" : ""}">${trump}${[1, 2, 3].map(place).join("")}
+        <div class="solo-trick">${trick.map(item => cardFace(item.card, `from${item.seat}${item.seat === best.seat ? " is-best" : ""}${fresh && item === arrived ? " is-new" : ""}`)).join("")}</div></div>
+      <div class="wrap solo-hand">
+        ${pad ? "" : `<div class="solo-line">${avatar(0)}<p>${message()}</p>${talking && !spoken ? "" : `<small class="${style}">${note}</small>`}${yours ? adviceButton("btn small on-field") : ""}</div>`}
+        ${rows.map(row => `<div class="hand-row">${row.map(card => `<button type="button" data-action="solo-card" data-value="${card}" aria-label="${capital(cardName(card))}" class="${allowed.includes(card) ? "" : "is-shut"}${tip?.card === card ? " is-tip" : ""}" ${pad ? 'tabindex="-1"' : ""}>${cardFace(card)}</button>`).join("")}</div>`).join("")}</div>
+      ${pad ? `<section class="pad" aria-labelledby="solo-pad">${game.phase === "trump" ? trumpPad() : kind === "rikiki" ? announcePad() : auctionPad()}</section>` : ""}
+    </section>`;
+  }
+  const small = card => `<i class="${isRed(suitOf(card)) ? "red-card" : ""}"><span aria-hidden="true">${rankSigns[rankOf(card)]}</span>${shape(suitShapes[suitOf(card)])}<span class="sr-only">${cardName(card)}, </span></i>`;
+  function dealView() {
+    const {match} = state;
+    const points = match.rounds.at(-1);
+    const passed = game.phase === "passed";
+    const made = !passed && kind === "whist" && contractMade(game.contract, game.takers, game.made);
+    const feminine = ["misery", "other"].includes(byId[game.contract]?.mode) && /misère|^Abondance/.test(byId[game.contract].label) && game.contract !== "solo8small" ? "e" : "";
+    const off = passed || kind === "whist" ? 0 : Math.abs(game.bids[0] - game.made[0]);
+    const name = passed ? "Tout le monde passe" : kind === "rikiki" ? (off ? "Raté de " + off : "Tombé juste !") : `${contractName(game.contract)} ${made ? "réussi" : "chuté"}${feminine}`;
+    const review = passed ? "" : mistake ? `<section class="solo-box"><h2>Le tournant, au pli ${mistake.trick}</h2><p>Tu as joué ${cardName(mistake.card)}. Avec ${cardName(mistake.better)}, ${kind === "rikiki" ? "tu tombais juste" : "ton camp y arrivait"} ${chance(mistake.could)}, contre ${chance(mistake.hit)}. L’app ne compte que ce que tu pouvais savoir à ce moment-là.</p></section>`
+      : `<section class="solo-box"><h2>Rien à redire</h2><p>L’app n’a pas trouvé de carte nettement meilleure que les tiennes. Le reste, c’est la chance.</p></section>`;
+    const order = [0, 1, 2, 3].sort((a, b) => points[b] - points[a]);
+    const noteFor = seat => passed ? "" : kind === "rikiki" ? `${game.made[seat]} pli${plural(game.made[seat])}, annoncé ${game.bids[seat]}` : `${game.made[seat]} pli${plural(game.made[seat])}${game.takers.includes(seat) ? ", au contrat" : ""}`;
+    return `<section class="screen play solo-page" data-kind="${kind}">${gameArt(kind)}<div class="wrap narrow">${topBar([name, passed ? "Aucun point, on redistribue." : "La donne, cartes ouvertes"])}${review}
+      <ol class="solo-hands" role="list">${order.map(seat => `<li><div>${avatar(seat)}<strong>${names[seat]}<small>${noteFor(seat)}</small></strong><b>${signed(points[seat])}</b></div><p>${sorted(game.start[seat]).map(small).join("")}</p></li>`).join("")}</ol></div>
+      <div class="solo-foot"><div class="wrap narrow">${passed || match.counted ? "" : '<button class="btn on-field" data-action="solo-again">Rejouer la donne</button>'}<button class="btn primary" data-action="solo-next">${match.rounds.length < match.plan.length ? "Donne suivante" : "Résultat"}</button></div></div></section>`;
+  }
+  function resultView() {
+    const {match} = state;
+    const sums = totals();
+    const order = [0, 1, 2, 3].sort((a, b) => sums[b] - sums[a]);
+    const winners = order.filter(seat => sums[seat] === sums[order[0]]);
+    const name = winners[0] && !winners.includes(0) ? winners.map(seat => names[seat]).join(" et ") + (winners.length > 1 ? " gagnent" : " gagne") : winners.length > 1 ? "Égalité en tête !" : "Tu gagnes !";
+    return `<section class="screen play solo-page" data-kind="${kind}">${gameArt(kind)}<div class="wrap narrow"><div class="field-bar">${roundButton("solo-lobby", "Retour : Contre l’app", "back")}</div><h1 class="solo-result">${name}</h1>
+      <p class="field-note">${match.daily ? "Donne du jour, la même pour tout le monde." : `Niveau ${levelNames[match.level].toLowerCase()}. Cette partie ne compte pas dans les classements.`}</p>
+      <ol class="solo-hands" role="list">${order.map(seat => `<li><div>${avatar(seat)}<strong>${names[seat]}</strong><b>${signed(sums[seat])}</b></div></li>`).join("")}</ol></div>
+      <div class="solo-foot"><div class="wrap narrow"><button class="btn on-field" data-action="home">Accueil</button><button class="btn primary" data-action="${match.daily ? "solo-daily" : "solo-start"}">${match.daily ? "Réessayer" : "Revanche"}</button></div></div></section>`;
+  }
+  const segmented = (label, action, options, current) => `<div><p class="legend" id="${action}">${label}</p><div class="segmented" role="group" aria-labelledby="${action}">${Object.entries(options).map(([value, name]) => `<button type="button" data-action="${action}" data-value="${value}" aria-pressed="${value === current}">${name}</button>`).join("")}</div></div>`;
+  const houseRules = {
+    rikiki:["Trois adversaires, quatre joueurs en tout. La carte retournée donne l’atout.", "Les points et la contrainte du donneur sont ceux de ta dernière partie de Rikiki."],
+    whist:["On propose une couleur, on suit, ou on joue seul. Qui est dépassé peut monter ou passer. Si tout le monde passe, on redistribue.",
+      "Trois as dans une main : c’est un trou, annoncé d’office. Le joueur qui a le dernier as est son partenaire et choisit l’atout. Il faut 9 plis.",
+      "Petite misère : chacun écarte une carte. Grande misère : 13 cartes, sans étaler son jeu. Deux joueurs peuvent jouer la même misère.",
+      "Abondance et chelem : le déclarant choisit l’atout et entame. Pour le reste, c’est le joueur après le donneur.",
+      "Les points suivent ton barème. Le piccolo se joue s’il y est activé."],
+  };
+  function lobbyView() {
+    const [played, won] = state.record[kind];
+    const going = unfinished() && state.match.kind === kind;
+    const done = state.daily?.date === today() ? state.daily.points : null;
+    return `<section class="screen setup-page field solo-lobby" data-kind="${kind}">${gameArt(kind)}<div class="wrap narrow">
+        <div class="field-bar">${roundButton("home", "Retour : Accueil", "back")}</div>
+        <div><h1>Contre l’app</h1><p class="field-note">${played ? `${won} victoire${plural(won)} sur ${played} partie${plural(played)} de ${ui.gameNames[kind]}.` : "Seul, sans connexion, et sans toucher aux classements."}</p></div>
+        <div class="segmented" role="group" aria-label="Jeu">${["whist", "rikiki"].map(value => `<button type="button" data-action="solo-kind" data-value="${value}" aria-pressed="${kind === value}">${ui.gameShape(value)}${ui.gameNames[value]}</button>`).join("")}</div>
+        <ul class="solo-rivals" role="list">${[1, 2, 3].map(seat => `<li>${avatar(seat)}<strong>${names[seat]}</strong><small>${habits[seat]}</small></li>`).join("")}</ul>
+        ${segmented("Niveau", "solo-level", levelNames, state.level)}${segmented("Longueur", "solo-length", planNames[kind], state.length)}
+        <details class="solo-rules"><summary>Les règles de l’app${icon("down")}</summary><ul>${houseRules[kind].map(rule => `<li>${rule}</li>`).join("")}</ul></details></div>
+      <div class="setup-foot"><div class="wrap narrow">
+        ${kind === "rikiki" ? `<button type="button" class="option" data-action="solo-daily"><span>Donne du jour, 8 cartes</span><small>${done === null ? "La même pour tous" : "Premier essai : " + signed(done)}</small></button>` : ""}
+        ${going ? `<div class="field-actions"><button type="button" class="btn primary" data-action="solo-resume">Continuer</button><button type="button" class="btn on-field" data-action="solo-start">Nouvelle</button></div>` : '<button type="button" class="btn primary wide" data-action="solo-start">C’est parti</button>'}
+      </div></div></section>`;
+  }
+
+  // A touch on the table hurries the others along.
+  app.addEventListener("click", event => {
+    if (isOpen() && event.target.closest(".solo-felt")) hurry();
+  });
+  const acting = phase => atTable() && game.phase === phase && mine() && !shown;
+  function said() {
+    tip = suit = null;
+    more = false;
+    void proceed();
+  }
+  return {
+    get kind() { return kind; },
+    view:() => ({lobby:lobbyView, table:tableView, deal:dealView, result:resultView})[screen](),
+    enter(value) {
+      run++;
+      if (value) kind = value;
+      else if (unfinished()) kind = state.match.kind;
+      screen = "lobby";
+    },
+    actions:{
+      "solo-lobby"() { run++; screen = "lobby"; draw(); window.scrollTo(0, 0); },
+      "solo-kind"(value) { kind = value; draw(); },
+      "solo-level"(value) { state.level = value; save(); draw(); },
+      "solo-length"(value) { state.length = value; save(); draw(); },
+      "solo-start"() { start(); },
+      "solo-daily"() { kind = "rikiki"; start(true); },
+      "solo-resume"() { if (unfinished()) nextDeal(); },
+      "solo-next"() { if (screen === "deal") nextDeal(); },
+      "solo-again"() {
+        if (screen !== "deal" || state.match.counted) return;
+        state.match.rounds.pop();
+        nextDeal();
+      },
+      "solo-tip"() { if (["bid", "trump", "play", "discard"].some(acting)) advise(); },
+      "solo-announce"(value) { if (acting("bid")) { announce(game, Number(value)); said(); } },
+      "solo-bid"(value) { if (acting("bid")) { speak(game, choices(game)[Number(value)]); said(); } },
+      "solo-suit"(value) { suit = Number(value); draw(); },
+      "solo-more"() { more = !more; draw(); },
+      "solo-trump"(value) { if (acting("trump")) { chooseTrump(game, Number(value)); said(); } },
+      "solo-card"(value) {
+        if (acting("discard")) {
+          discard(game, 0, Number(value));
+          said();
+        } else if (acting("play")) void playMine(Number(value));
+      },
+    },
+  };
+}
