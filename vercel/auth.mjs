@@ -365,7 +365,7 @@ function closeNotebook() {
 const busy = () => !!window.whistAuth?.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles partiront quand tu rouvriras ce carnet. Changer quand même ?");
 let currentUser = null;
 const screens = notebookScreens({client, site, preview:config.preview, signedIn:() => !!loadedUser, member:() => memberName,
-  notebook:() => window.whistAuth?.notebook, select, update, refresh:() => window.whistAuth?.refresh?.(), leftNotebook:closeNotebook, busy, guest:openGuest});
+  notebook:() => window.whistAuth?.notebook, select, update, unsaved:() => !!window.whistAuth?.hasUnsaved?.(), refresh:() => window.whistAuth?.refresh?.(), leftNotebook:closeNotebook, busy, guest:openGuest});
 const openNotebooks = () => screens.open();
 
 // Without an account, the notebook stays on this device. This says what an account adds.

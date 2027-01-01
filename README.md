@@ -26,6 +26,13 @@ ces fournisseurs sont activés dans Supabase. Aucune clé ni aucun secret n’es
 - Google : un client « Web » (origine `https://whist.kadeon.be`) et un client « iOS »
   (`be.kadeon.whist`), à écrire dans `vercel/google.json` et dans Supabase, le client Web en premier.
 
+`supabase/whist-backups.sql`, à exécuter ensuite, garde les versions récentes de chaque
+carnet. Un déclencheur les crée à chaque changement important ; seule la personne qui gère
+le carnet peut y revenir, par `whist_backups` et `whist_restore_backup`.
+
+La `Content-Security-Policy` de `vercel.json` contient l’empreinte du script écrit dans
+`index.html` : si ce script change, un test donne l’erreur et l’empreinte est à refaire.
+
 ## Synchronisation et hors connexion
 
 `sw.js` garde une copie de l’application et l’affiche tout de suite ; chaque
