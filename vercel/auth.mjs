@@ -1,5 +1,6 @@
 import {createClient} from "@supabase/supabase-js";
 import qrcode from "qrcode-generator";
+import {call, createForm, explain, invitationPath, joinForm, notebookScreens, panel} from "./notebooks.mjs";
 
 const config = WHIST_CONFIG;
 // The iPhone app runs from its own address: the site stays the one to call and to share.
@@ -11,14 +12,23 @@ const client = createClient(config.url, config.key, {
 const app = document.querySelector("#app");
 const navigation = document.querySelector("nav");
 // Remembers who last opened the notebook here, so it can open without a connection.
-const marker = "whist-last-user" + (config.preview ? ":preview" : "");
+const suffix = config.preview ? ":preview" : "";
+const marker = "whist-last-user" + suffix;
+const signedOut = "whist-signed-out";
+const pendingInvitation = "whist-invitation";
+// Something to say once the page has started again.
+const notice = "whist-notice";
 let loadedUser = null;
 let starting = false;
 let failed = false;
 let rejectedToken = null;
 let recovering = false;
+let leaving = false;
+// The account already looking at a form below: a refreshed session must not draw it again.
+let asking = null;
 // A follow link is public and read-only: it never goes through sign-in.
 const watching = /^\/suivre\/([0-9a-f]{64})\/?$/.exec(location.pathname);
+const invited = invitationPath.exec(location.pathname);
 const wait = text => { app.innerHTML = '<p class="wrap app-wait"></p>'; app.firstChild.textContent = text; };
 // The boot script may already have opened the notebook; then this module only joins in.
 const boot = window.whistBoot;
@@ -27,37 +37,57 @@ if (!boot) {
   wait("Connexion au carnet…");
 }
 
-function lastUser() {
-  try { return localStorage.getItem(marker); } catch { return null; }
+const stored = name => { try { return localStorage.getItem(name); } catch { return null; } };
+const keep = (name, value) => { try { value === null ? localStorage.removeItem(name) : localStorage.setItem(name, value); } catch {} };
+const lastUser = () => stored(marker);
+const forgetUser = () => keep(marker, null);
+// Which notebook this account has open on this device, and where its copy is kept.
+const choiceKey = userId => "whist-notebook:" + userId + suffix;
+const copyKey = (userId, notebook) => "carnet-whist-v1:" + userId + (notebook ? ":" + notebook.id : "") + suffix;
+function chosen(userId) {
+  try { return JSON.parse(stored(choiceKey(userId))); } catch { return null; }
 }
-function forgetUser() {
-  try { localStorage.removeItem(marker); } catch {}
+// The invitation survives the trip through the mailbox when someone creates their account.
+if (invited) {
+  keep(pendingInvitation, invited[1].toUpperCase());
+  history.replaceState(null, "", "/accueil");
 }
+const nameFrom = session => session?.user.user_metadata?.name ?? "";
+let memberName = "";
 
-function showLogin(message = "Retrouve tes parties et tes scores sur tous tes appareils.") {
-  const field = "display:block;width:100%;min-height:52px;margin:12px 0 24px;padding:12px;font:inherit;border:1px solid #b8c2b8;border-radius:12px;box-sizing:border-box";
+const passwordProblem = error => error.name === "AuthRetryableFetchError"
+  ? "Connexion interrompue. Réessaie quand le réseau est disponible."
+  : error.code === "weak_password" ? "Choisis un mot de passe plus long ou moins courant."
+  : ["user_already_exists", "email_exists"].includes(error.code) ? "Un compte existe déjà pour cette adresse. Connecte-toi."
+  : error.code === "email_address_invalid" ? "Cette adresse e-mail n’est pas acceptée."
+  : "Le compte n’a pas pu être créé. Réessaie dans un instant.";
+
+// One form for both doors: `creating` shows what a new account needs.
+function showLogin(message = "", creating = false) {
+  navigation.hidden = true;
   app.innerHTML = `<section class="wrap narrow page">
-    <div class="page-head"><h1>On se fait une partie ?</h1><p id="login-message"></p></div>
-    <form id="login-form" class="surface" style="padding:clamp(20px,5vw,36px)">
-      <label for="login-email">Ton adresse e-mail</label>
-      <input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254"
-        placeholder="prenom@exemple.be" style="${field}">
-      <label for="login-password">Ton mot de passe</label>
-      <input id="login-password" type="password" autocomplete="current-password" maxlength="200" style="${field}">
-      <div style="display:flex;flex-wrap:wrap;gap:12px">
-        <button class="btn primary" type="submit">Se connecter</button>
-        <button class="btn secondary" type="button" id="login-link"${native ? " hidden" : ""}>Recevoir un lien par e-mail</button>
-      </div>
-      <button class="text-action" type="button" id="login-reset" style="margin-top:10px"${native ? " hidden" : ""}>Mot de passe oublié ?</button>
-      <p id="login-status" role="status" aria-live="polite" style="margin-top:12px"></p>
+    <div class="page-head"><h1>${creating ? "Crée ton compte" : "Connecte-toi"}</h1><p id="login-message"></p></div>
+    <form id="login-form" class="account-form">
+      ${creating ? '<label>Ton prénom<input id="login-name" autocomplete="given-name" required maxlength="30"></label>' : ""}
+      <label>Ton adresse e-mail<input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="prenom@exemple.be"></label>
+      <label>Ton mot de passe<input id="login-password" type="password" autocomplete="${creating ? "new-password" : "current-password"}" ${creating ? 'required minlength="8"' : ""} maxlength="200"></label>
+      ${creating ? '<p class="hint">Au moins 8 caractères.</p>' : ""}
+      <button class="btn primary" type="submit">${creating ? "Créer mon compte" : "Se connecter"}</button>
+      <p id="login-status" role="status" aria-live="polite"></p>
+      ${creating ? "" : `<div class="pills"${native ? " hidden" : ""}><button class="pill" type="button" id="login-link">Recevoir un lien par e-mail</button>
+        <button class="pill" type="button" id="login-reset">Mot de passe oublié ?</button></div>`}
     </form>
-    <p class="hint">${native
+    <div class="account-others"><button class="btn secondary" type="button" id="login-other">${creating ? "J’ai déjà un compte" : "Créer un compte"}</button>
+      <button class="text-action" type="button" id="login-skip">Continuer sans compte</button></div>
+    ${creating ? "" : `<p class="hint">${native
       // An e-mail link opens in the browser and cannot sign the app in.
-      ? "Pas encore de mot de passe, ou oublié ? Choisis-en un sur " + new URL(site).host + ", puis reviens ici."
-      : "Si tu demandes un lien, ouvre-le dans le navigateur utilisé pour cette demande."}</p>
+      ? "Mot de passe oublié ? Choisis-en un nouveau sur " + new URL(site).host + ", puis reviens ici."
+      : "Si tu demandes un lien, ouvre-le dans le navigateur utilisé pour cette demande."}</p>`}
     ${config.preview ? '<p class="hint">Les parties jouées dans cet aperçu restent ici.</p>' : ""}
   </section>`;
-  document.querySelector("#login-message").textContent = message;
+  document.querySelector("#login-message").textContent = message || (creating
+    ? "Il sert à partager un carnet avec ton groupe et à le retrouver sur tous tes appareils."
+    : "Retrouve tes carnets sur tous tes appareils.");
   const form = document.querySelector("#login-form");
   const status = document.querySelector("#login-status");
   const email = () => document.querySelector("#login-email").value.trim();
@@ -76,8 +106,19 @@ function showLogin(message = "Retrouve tes parties et tes scores sur tous tes ap
   form.addEventListener("submit", event => {
     event.preventDefault();
     const password = document.querySelector("#login-password").value;
+    if (creating) {
+      const name = document.querySelector("#login-name").value.trim();
+      if (!name) return;
+      void attempt("Création de ton compte…", async () => {
+        const {data, error} = await client.auth.signUp({email:email(), password, options:{data:{name}, emailRedirectTo:site + "/"}});
+        if (error) return passwordProblem(error);
+        return data.session ? "Chargement…" : "Un e-mail vient de partir. Touche son lien pour confirmer ton adresse"
+          + (native ? ", puis reviens ici te connecter." : ".") + " Rien reçu ? Regarde les indésirables, ou connecte-toi si tu as déjà un compte.";
+      });
+      return;
+    }
     if (!password) {
-      status.textContent = "Saisis ton mot de passe, ou demande un lien par e-mail.";
+      status.textContent = native ? "Saisis ton mot de passe." : "Saisis ton mot de passe, ou demande un lien par e-mail.";
       return;
     }
     void attempt("Connexion…", async () => {
@@ -85,9 +126,17 @@ function showLogin(message = "Retrouve tes parties et tes scores sur tous tes ap
       if (!error) return "Chargement de ton carnet…";
       return error.name === "AuthRetryableFetchError"
         ? "Connexion interrompue. Réessaie quand le réseau est disponible."
+        : error.code === "email_not_confirmed" ? "Confirme d’abord ton adresse avec le lien reçu par e-mail."
         : "Adresse ou mot de passe incorrect.";
     });
   });
+  document.querySelector("#login-other").addEventListener("click", () => showLogin(message, !creating));
+  document.querySelector("#login-skip").addEventListener("click", () => {
+    keep(signedOut, null);
+    keep(pendingInvitation, null);
+    location.replace("/accueil");
+  });
+  if (creating) return;
   document.querySelector("#login-reset").addEventListener("click", () => {
     if (!form.querySelector("#login-email").reportValidity()) return;
     void attempt("Envoi de l’e-mail…", async () => {
@@ -100,16 +149,88 @@ function showLogin(message = "Retrouve tes parties et tes scores sur tous tes ap
   document.querySelector("#login-link").addEventListener("click", () => {
     if (!form.querySelector("#login-email").reportValidity()) return;
     void attempt("Envoi du lien…", async () => {
-      // The first link creates the account. Only the owner's address can open the notebook.
       const {error} = await client.auth.signInWithOtp({
         email:email(),
-        options:{emailRedirectTo:location.origin + "/",shouldCreateUser:true},
+        options:{emailRedirectTo:location.origin + "/",shouldCreateUser:false},
       });
-      return error
-        ? "Le lien n’a pas pu être envoyé. Vérifie ton adresse et réessaie dans un instant."
-        : "Le lien est envoyé. Consulte ta boîte mail et tes courriers indésirables.";
+      return error?.name === "AuthRetryableFetchError"
+        ? "Connexion interrompue. Réessaie quand le réseau est disponible."
+        : "Si un compte existe pour cette adresse, le lien est envoyé. Consulte ta boîte mail et tes courriers indésirables.";
     });
   });
+}
+
+// The door to show when nobody is signed in: an invitation leads to a new account.
+async function welcome(message = "") {
+  const code = stored(pendingInvitation);
+  const door = stored(signedOut);
+  if (!code) return showLogin(message || (door === "expired" ? "Ta connexion a expiré. Reconnecte-toi pour retrouver ton carnet." : ""), door === "create");
+  wait("Ouverture de l’invitation…");
+  let name = null;
+  try { name = await call(client, "whist_invitation", {code}); }
+  catch { return showLogin(message, true); }
+  if (name) return showLogin("Tu es invité dans le carnet « " + name + " ». Il te faut un compte pour le rejoindre.", true);
+  keep(pendingInvitation, null);
+  showLogin(explain({message:"invitation"}));
+}
+
+// A signed-in account without a notebook, or with an invitation to answer.
+function showChoice(title, text, form, submit, others) {
+  navigation.hidden = true;
+  asking = currentUser;
+  app.innerHTML = `<section class="wrap narrow page"><div class="page-head"><h1></h1><p></p></div>
+    <div class="account-form">${form}<p class="error" role="alert" hidden></p></div>
+    <div class="account-others">${others.map(([label], index) => `<button type="button" class="${index ? "text-action" : "btn secondary"}" data-other="${index}">${label}</button>`).join("")}</div></section>`;
+  app.querySelector("h1").textContent = title;
+  app.querySelector(".page-head p").textContent = text;
+  const problem = app.querySelector(".error");
+  app.querySelector("form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.target.querySelector('[type="submit"]');
+    button.disabled = true;
+    problem.hidden = true;
+    try { await submit(event.target); }
+    catch (error) {
+      problem.textContent = explain(error);
+      problem.hidden = false;
+    }
+    button.disabled = false;
+  });
+  for (const button of app.querySelectorAll("[data-other]")) button.addEventListener("click", others[button.dataset.other][1]);
+}
+// Returns false when the server could not be reached: the session is then still there.
+async function signOut() {
+  leaving = true;
+  const {error} = await client.auth.signOut({scope:"local"});
+  if (error) return leaving = false;
+  forgetUser();
+  openDoor("login");
+}
+function takeNotice() {
+  const text = stored(notice);
+  keep(notice, null);
+  return text ? text + " " : "";
+}
+const leaveAccount = ["Me déconnecter", () => {void signOut();}];
+const showFirst = () => showChoice("Crée le carnet de ton groupe", takeNotice() + "Tu pourras ensuite inviter les joueurs : tout le monde verra et notera les mêmes parties.",
+  createForm(memberName), screens.create, [["J’ai reçu une invitation", showJoin], leaveAccount]);
+const showJoin = () => showChoice("Rejoins un carnet", "Ouvre le lien reçu, ou recopie ici le code de huit caractères.",
+  joinForm(memberName), form => screens.join(form), [["Créer un carnet", showFirst], leaveAccount]);
+
+// Returns true when the invitation takes over the screen.
+async function answerInvitation(notebooks) {
+  const code = stored(pendingInvitation);
+  if (!code) return false;
+  const name = await call(client, "whist_invitation", {code});
+  keep(pendingInvitation, null);
+  if (!name) {
+    if (!notebooks.length) return false;
+    showChoice("Invitation expirée", explain({message:"invitation"}), '<form><button class="btn primary" type="submit">Ouvrir mon carnet</button></form>', () => location.reload(), []);
+    return true;
+  }
+  showChoice("Rejoins « " + name + " »", "Tu verras toutes les parties de ce carnet et tu pourras en noter.",
+    joinForm(memberName, code), form => screens.join(form, code), [[notebooks.length ? "Ouvrir plutôt mon carnet" : "Créer plutôt mon carnet", () => location.reload()]]);
+  return true;
 }
 
 function showFailure() {
@@ -163,60 +284,131 @@ function choosePassword() {
 }
 
 // The server no longer accepts this session: back to the sign-in form.
-let leaving = false;
 async function sessionLost() {
   if (leaving) return;
   leaving = true;
   try { await client.auth.signOut({scope:"local"}); } catch {}
   forgetUser();
+  keep(signedOut, "expired");
   location.reload();
 }
 
+// Remembers the notebook to open, then opens it.
+function select(item, {bring = false} = {}) {
+  const userId = currentUser;
+  if (bring) {
+    // The games noted without an account become the start of the new notebook.
+    try {
+      const {_supabase, ...games} = JSON.parse(localStorage.getItem("carnet-whist-v1"));
+      localStorage.setItem(copyKey(userId, item), JSON.stringify({...games, _supabase:{revision:null, dirty:true}}));
+      localStorage.removeItem("carnet-whist-v1");
+    } catch {}
+  }
+  keep(choiceKey(userId), JSON.stringify(item));
+  keep(pendingInvitation, null);
+  location.replace("/accueil");
+}
+function update(item) {
+  keep(choiceKey(loadedUser), JSON.stringify(item));
+  if (window.whistAuth) window.whistAuth.notebook = item;
+}
+// This notebook is gone for this account: its copy leaves the device, and another one opens.
+function accessLost() {
+  const item = chosen(loadedUser);
+  if (item) keep(notice, "Tu n’as plus accès au carnet « " + item.name + " ».");
+  closeNotebook();
+}
+function closeNotebook() {
+  const item = chosen(loadedUser);
+  if (item) for (const name of [copyKey(loadedUser, item), copyKey(loadedUser, item) + ":base"]) keep(name, null);
+  keep(choiceKey(loadedUser), null);
+  location.replace("/accueil");
+}
+const busy = () => !!window.whistAuth?.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles partiront quand tu rouvriras ce carnet. Changer quand même ?");
+let currentUser = null;
+const screens = notebookScreens({client, site, preview:config.preview, signedIn:() => !!loadedUser, member:() => memberName,
+  notebook:() => window.whistAuth?.notebook, select, update, refresh:() => window.whistAuth?.refresh?.(), leftNotebook:closeNotebook, busy, guest:openGuest});
+const openNotebooks = () => screens.open();
+
+// Without an account, the notebook stays on this device. This says what an account adds.
+function openGuest() {
+  panel("Partager avec ton groupe", `<p class="body-copy">Ce carnet est gardé sur cet appareil seulement. Avec un compte gratuit, tu crées le carnet de ton groupe et tu invites les joueurs : tout le monde voit et note les mêmes parties.</p>
+    <button class="btn primary" type="button" data-do="create">Créer un compte</button>
+    <button class="btn secondary" type="button" data-do="login">J’ai déjà un compte</button>`, {create:() => openDoor("create"), login:() => openDoor("login")});
+}
+// The account screens take the whole page: it starts again without the notebook.
+function openDoor(name) {
+  keep(signedOut, name);
+  location.replace("/accueil");
+}
+
+function openDeleteAccount() {
+  panel("Supprimer ton compte ?", `<p class="body-copy">Ton adresse, ton mot de passe et ton prénom de membre seront effacés. Les carnets dont tu es le seul membre aussi, avec leurs parties. Les carnets partagés restent aux autres membres.</p>
+    <p class="hint">C’est définitif. Pour garder une copie de tes parties, utilise d’abord « Sauvegarde ».</p>
+    <button class="btn danger" type="button" data-do="yes">Supprimer mon compte</button>
+    <button class="btn secondary" type="button" data-action="close">Annuler</button>`, {
+    async yes() {
+      await call(client, "whist_delete_account");
+      leaving = true;
+      const own = Object.keys(localStorage).filter(name => name.includes(loadedUser));
+      try { await client.auth.signOut({scope:"local"}); } catch {}
+      own.forEach(name => keep(name, null));
+      forgetUser();
+      location.replace("/accueil");
+    },
+  });
+}
+
 // Opens the notebook. Without `initial`, the app starts from the copy kept on this device.
-async function launch(userId, initial) {
+async function launch(userId, notebook, initial) {
   if (loadedUser) return;
   document.body.dataset.storage = "supabase";
-  document.body.dataset.storageKey = "carnet-whist-v1:" + userId + (config.preview ? ":preview" : "");
-  window.whistAuth = {initial};
+  document.body.dataset.storageKey = copyKey(userId, notebook);
+  window.whistAuth = {initial, notebook, openNotebooks};
   adopt(userId);
   await import("./app.mjs");
+  const message = takeNotice();
+  if (message) {
+    document.querySelector("#toast").textContent = message;
+    setTimeout(() => {document.querySelector("#toast").textContent = "";}, 6000);
+  }
   if (recovering) choosePassword();
+}
+
+function accountButtons(list) {
+  const buttons = document.createElement("span");
+  buttons.className = "cloud-buttons";
+  for (const [label, action, name] of list) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = label;
+    if (name) button.dataset.account = name;
+    button.addEventListener("click", () => {void action(button);});
+    buttons.append(button);
+  }
+  document.querySelector(".cloud-controls").append(buttons);
 }
 
 // Connects the account to a notebook that is on screen: real session functions and account buttons.
 function adopt(userId) {
-  loadedUser = userId;
-  Object.assign(window.whistAuth, {getAccessToken, sessionLost});
+  loadedUser = currentUser = userId;
+  Object.assign(window.whistAuth, {getAccessToken, sessionLost, accessLost});
   navigation.hidden = false;
-  const logout = document.createElement("button");
-  logout.type = "button";
-  logout.textContent = "Déconnexion";
-  logout.addEventListener("click", async () => {
-    if (window.whistAuth.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles resteront sur cet appareil jusqu’à ta prochaine connexion. Te déconnecter quand même ?")) return;
-    logout.disabled = true;
-    const {error} = await client.auth.signOut({scope:"local"});
-    if (error) {logout.disabled = false; return;}
-    forgetUser();
-    location.reload();
-  });
-  const password = document.createElement("button");
-  password.type = "button";
-  password.textContent = "Mot de passe";
-  password.addEventListener("click", choosePassword);
-  const follow = document.createElement("button");
-  follow.type = "button";
-  follow.textContent = "Lien de suivi";
-  follow.dataset.account = "follow";
-  follow.addEventListener("click", () => {void manageFollowLink();});
-  const buttons = document.createElement("span");
-  buttons.className = "cloud-buttons";
-  // A preview has its own notebook, which the follow link does not reach.
-  buttons.append(...(config.preview ? [] : [follow]), password, logout);
-  for (const button of buttons.children) button.className = "quiet";
-  document.querySelector(".cloud-controls").append(buttons);
+  accountButtons([
+    // A preview has its own games, which the follow link does not reach, and never deletes an account.
+    ...(config.preview ? [] : [["Lien de suivi", () => manageFollowLink(), "follow"]]),
+    ["Mot de passe", choosePassword],
+    ["Déconnexion", async button => {
+      if (window.whistAuth.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles resteront sur cet appareil jusqu’à ta prochaine connexion. Te déconnecter quand même ?")) return;
+      button.disabled = true;
+      if (await signOut() === false) button.disabled = false;
+    }],
+    ...(config.preview ? [] : [["Supprimer mon compte", openDeleteAccount]]),
+  ]);
 }
 
-// Lets the owner create, share or switch off the read-only link to the current game.
+// Lets a member create, share or switch off the read-only link to the current game.
 async function manageFollowLink(action = "get") {
   const dialog = document.querySelector("#dialog");
   const frame = body => {
@@ -228,14 +420,12 @@ async function manageFollowLink(action = "get") {
   let token = null;
   let problem = null;
   try {
-    const {data, error} = await client.rpc("whist_share_link", {action});
+    const {data, error} = await client.rpc("whist_follow_link", {notebook:window.whistAuth.notebook?.id, action});
     token = data;
     problem = error;
   } catch (error) { problem = error; }
   if (problem) {
-    frame(`<p class="body-copy">${problem.code === "PGRST202"
-      ? "Le suivi en direct n’est pas encore activé sur le serveur. Il faut exécuter une fois le fichier supabase/whist-share.sql dans Supabase."
-      : "Le lien de suivi n’est pas disponible pour l’instant. Vérifie ta connexion et réessaie."}</p>`);
+    frame('<p class="body-copy">Le lien de suivi n’est pas disponible pour l’instant. Vérifie ta connexion et réessaie.</p>');
     return;
   }
   if (!token) {
@@ -309,47 +499,60 @@ async function startWatching(token) {
   document.addEventListener("visibilitychange", refresh);
 }
 
+// Opens the copy kept here, when the server cannot say anything.
 async function startOffline(userId) {
-  if (loadedUser || starting || failed) return;
-  try { await launch(userId); }
+  if (loadedUser || failed) return;
+  try { await launch(userId, chosen(userId)); }
   catch { showFailure(); }
 }
 
+const refused = error => error?.code === "42501" || /^PGRST30/.test(error?.code ?? "");
 async function start(session) {
   if (loadedUser || starting || failed) return;
-  if (!session) return showLogin();
-  if (session.access_token === rejectedToken) return;
+  if (!session) return welcome();
+  if (session.access_token === rejectedToken || session.user.id === asking) return;
   starting = true;
+  const userId = currentUser = session.user.id;
+  memberName = nameFrom(session);
+  keep(signedOut, null);
   wait("Chargement de ton carnet…");
+  const reject = async () => {
+    rejectedToken = session.access_token;
+    await client.auth.signOut({scope:"local"});
+    forgetUser();
+    await welcome("Ta connexion a expiré. Reconnecte-toi.");
+  };
   try {
+    let notebooks;
+    try { notebooks = await call(client, "whist_notebooks"); }
+    catch (error) {
+      if (refused(error)) return await reject();
+      // No answer from the server: open the copy kept here if this account already used it.
+      if (lastUser() !== userId) throw error;
+      await launch(userId, chosen(userId));
+      return;
+    }
+    if (await answerInvitation(notebooks)) return;
+    if (!notebooks.length) return showFirst();
+    // Before there were several notebooks, the copy on this device had no name: it is the first one.
+    const old = stored(copyKey(userId));
+    if (old && !stored(copyKey(userId, notebooks[0]))) {
+      localStorage.setItem(copyKey(userId, notebooks[0]), old);
+      localStorage.removeItem(copyKey(userId));
+    }
+    const notebook = notebooks.find(item => item.id === chosen(userId)?.id) ?? notebooks[0];
     let response = null;
     try {
-      response = await fetch((native?.origin ?? "") + "/api/whist-state", {
+      response = await fetch((native?.origin ?? "") + "/api/whist-state?" + new URLSearchParams({notebook:notebook.id}), {
         headers:{Authorization:"Bearer " + session.access_token},cache:"no-store",signal:AbortSignal.timeout(15000),
       });
     } catch {}
-    if (response?.status === 401 || response?.status === 403) {
-      rejectedToken = session.access_token;
-      await client.auth.signOut({scope:"local"});
-      forgetUser();
-      showLogin(response.status === 403 ? "Ce carnet est réservé au compte de son propriétaire." : "Ta connexion a expiré. Demande un nouveau lien.");
-      return;
-    }
-    if (!response?.ok) {
-      // No answer from the server: open the copy kept here if this account already used it.
-      if (lastUser() !== session.user.id) throw Error("Storage unavailable");
-      await launch(session.user.id);
-      return;
-    }
-    const initial = await response.json();
-    const key = "carnet-whist-v1:" + session.user.id + (config.preview ? ":preview" : "");
-    // The API has verified access before importing data from the original domain.
-    if (!config.preview && !localStorage.getItem(key)) {
-      const legacy = localStorage.getItem("carnet-whist-v1");
-      if (legacy) localStorage.setItem(key, legacy);
-    }
-    try { localStorage.setItem(marker, session.user.id); } catch {}
-    await launch(session.user.id, initial);
+    if (response?.status === 401) return await reject();
+    // Without an answer, only a copy already kept here can open.
+    if (!response?.ok && !stored(copyKey(userId, notebook))) throw Error("Storage unavailable");
+    keep(marker, userId);
+    keep(choiceKey(userId), JSON.stringify(notebook));
+    await launch(userId, notebook, response?.ok ? await response.json() : undefined);
   } catch {
     showFailure();
   } finally {
@@ -365,35 +568,50 @@ client.auth.onAuthStateChange((event, session) => {
     if (loadedUser) choosePassword();
   }
   if (loadedUser) {
+    if (leaving) return;
     if (event === "SIGNED_OUT" || (session && session.user.id !== loadedUser)) location.reload();
   } else if (session) setTimeout(() => {void start(session);}, 0);
 });
 
-// Checks in the background that the server still knows the session of a notebook already on screen.
-function verifySession(userId) {
-  if (!navigator.onLine) return;
-  void client.auth.getSession().then(({data, error}) => {
-    if (location.search) history.replaceState(null, "", location.pathname);
-    if (error?.name === "AuthRetryableFetchError") return;
-    if (!data?.session || data.session.user.id !== userId) void sessionLost();
-  });
+// Checks in the background that the server still knows the session of a notebook already on screen,
+// and picks up its current name and members.
+async function verifySession(userId) {
+  const {data, error} = await client.auth.getSession();
+  memberName = nameFrom(data?.session);
+  if (!navigator.onLine || error?.name === "AuthRetryableFetchError") return;
+  if (!data?.session || data.session.user.id !== userId) return sessionLost();
+  let notebooks;
+  try { notebooks = await call(client, "whist_notebooks"); }
+  catch { return; }
+  const open = window.whistAuth.notebook;
+  const current = notebooks.find(item => item.id === open?.id);
+  if (!open || leaving) return;
+  if (!current) return accessLost();
+  if (JSON.stringify(current) === JSON.stringify(open)) return;
+  update(current);
+  window.whistAuth.refresh?.();
 }
 
-const known = lastUser();
-if (boot) {
+document.addEventListener("visibilitychange", () => { if (!document.hidden && loadedUser && !leaving) void verifySession(loadedUser); });
+
+if (boot?.guest) {
+  navigation.hidden = false;
+  accountButtons([["Se connecter", () => openDoor("login")], ["Créer un compte", () => openDoor("create")]]);
+} else if (boot) {
   adopt(boot.user);
-  verifySession(boot.user);
+  void verifySession(boot.user);
 } else if (watching) await startWatching(watching[1]);
-else if (known) {
-  // This account already opened the notebook here: show it at once from the copy kept on the device.
-  // The session is checked in the background, and every exchange with the server checks it again.
-  await startOffline(known);
-  verifySession(known);
-} else {
+else {
   const outcome = await client.auth.getSession();
   if (location.search) history.replaceState(null, "", location.pathname);
-  if (outcome.error) showLogin("Ce lien a expiré ou a été ouvert dans un autre navigateur. Demande un nouveau lien.");
-  else await start(outcome.data.session);
+  const known = lastUser();
+  if (outcome.data?.session) await start(outcome.data.session);
+  // The session could not be renewed without a connection: the copy kept here still opens.
+  else if (known && (!navigator.onLine || outcome.error?.name === "AuthRetryableFetchError")) await startOffline(known);
+  else {
+    if (known) forgetUser();
+    await welcome(outcome.error ? "Ce lien a expiré ou a été ouvert dans un autre navigateur. Si tu viens de confirmer ton adresse, connecte-toi avec ton mot de passe. Sinon, demande un nouveau lien." : "");
+  }
 }
 
-export {getAccessToken, sessionLost};
+export {getAccessToken, sessionLost, accessLost, openNotebooks};

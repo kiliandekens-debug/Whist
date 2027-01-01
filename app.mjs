@@ -140,7 +140,22 @@ const storageStatus = document.querySelector("#cloud-status");
 const storageAction = document.querySelector("#cloud-action");
 let storageMode;
 let replaced = false;
+// What was last seen online, kept to bring together the changes of several members.
+const baseKey = storageKey + ":base";
+let sharedBase = null;
+if (document.body.dataset.storage === "supabase") {
+  // The copy is worth keeping only while it differs from the notebook itself.
+  if (syncMeta?.dirty) try { sharedBase = JSON.parse(localStorage.getItem(baseKey)); } catch {}
+  else if (syncMeta?.revision) sharedBase = savedGame;
+}
 const cloud = document.body.dataset.storage === "supabase" ? createCloudStore({
+  notebook:window.whistAuth?.notebook?.id,
+  base:sharedBase,
+  keepBase(snapshot) {
+    try { localStorage.setItem(baseKey, JSON.stringify(snapshot)); } catch {}
+  },
+  onAccessLost:() => window.whistAuth?.accessLost?.(),
+  onMerged() { if (ready) showNews(); },
   authorize:window.whistAuth?.getAccessToken,
   onSessionLost:window.whistAuth?.sessionLost,
   read:() => data,
@@ -149,6 +164,11 @@ const cloud = document.body.dataset.storage === "supabase" ? createCloudStore({
       // Keep the same objects when nothing changed: an open score window writes into them.
       const next = normalize(snapshot);
       if (canonical(next) !== canonical(data)) {
+        // A deal being written down belongs to these very objects, so what did not change stays.
+        const known = new Map(data.history.map(game => [game.id, game]));
+        const kept = (now, before) => before && canonical(now) === canonical(before) ? before : now;
+        next.active = kept(next.active, data.active);
+        next.history = next.history.map(game => kept(game, known.get(game.id)));
         data = next;
         replaced = true;
       }
@@ -270,9 +290,11 @@ function home() {
   const game = data.active;
   // The game being played, or the one played last, comes first.
   const lead = game ? kindOf(game) : data.lastType === "rikiki" ? "rikiki" : "whist";
+  const notebook = window.whistAuth?.notebook;
+  const badge = window.whistAuth?.openNotebooks ? `<button type="button" class="pill" data-action="notebooks">${icon("users")}<span>${notebook ? escape(notebook.name) : "Partager"}</span></button>` : "";
   const panel = (kind, index) => {
     const name = index ? "h2" : "h1";
-    const bar = index ? "" : `<div class="field-bar">${roundButton("settings", "Réglages et barème", "tune")}</div>`;
+    const bar = index ? "" : `<div class="field-bar">${badge}${roundButton("settings", "Réglages et barème", "tune")}</div>`;
     const start = `<div class="field-actions"><button class="btn primary" data-action="new" data-value="${kind}">Jouer</button></div>`;
     let body = `<p class="field-note">${kind === "rikiki" ? "De 2 à 8 joueurs" : "À 4 ou 5 joueurs"}</p>${start}`;
     const last = lastGame(kind);
@@ -455,8 +477,11 @@ function helpPage() {
 }
 function settingsPage() {
   const row = (action, path, title, note) => `<a class="row-link" href="${path}" data-action="${action}"><span class="row-main"><strong>${title}</strong><small>${note}</small></span>${icon("next")}</a>`;
+  const notebook = window.whistAuth?.notebook;
   return `<section class="screen"><div class="wrap narrow section"><div class="page-bar">${back("home")}</div>${head("Réglages")}
-    <div class="rows">${row("rules", "/bareme", "Barème du whist", "Les points de chaque contrat")}
+    <div class="rows">${!window.whistAuth?.openNotebooks ? "" : notebook ? row("notebooks", "/reglages", "Carnet « " + escape(notebook.name) + " »", notebook.members > 1 ? notebook.members + " membres" : "Inviter les joueurs du groupe")
+        : row("notebooks", "/reglages", "Partager avec un groupe", "Le même carnet sur tous les téléphones")}
+      ${row("rules", "/bareme", "Barème du whist", "Les points de chaque contrat")}
       ${row("groups", "/groupes", "Groupes de joueurs", data.groups.length ? data.groups.length + " groupe" + plural(data.groups.length) + " enregistré" + plural(data.groups.length) : "Retrouver ses tables habituelles")}
       ${row("help", "/regles", "Comment jouer", "L’essentiel du Whist et du Rikiki")}</div>
   </div></section>`;
@@ -1580,6 +1605,7 @@ const actions = {
   chair() { openChair(); },
   "chair-leave"() { takeChair(); },
   "chair-player"(id) { takeChair(data.roster.find(player => player.id === id).nickname); },
+  notebooks() { void window.whistAuth?.openNotebooks?.(); },
   "follow-link"() { followButton()?.click(); },
   rules() { if (dialog.open) dialog.close(); if (page !== "rules") fromRules = page; go("rules"); },
   help() { if (dialog.open) dialog.close(); if (page !== "help") fromHelp = page; go("help"); },
@@ -1932,7 +1958,7 @@ storageAction.addEventListener("click", () => {
     return;
   }
   showDialog(`${dialogHead("Deux versions du carnet")}<div class="dialog-main">
-    <p class="body-copy">Le carnet en ligne a été modifié depuis un autre appareil et ne correspond plus à celui-ci. Choisis la version à garder.</p>
+    <p class="body-copy">La même partie a été modifiée ailleurs, sur un autre appareil ou par un autre membre. Choisis la version à garder.</p>
     <p class="hint">« Garder cet appareil » remplace le carnet en ligne. « Charger la version en ligne » télécharge d’abord une copie de cet appareil, puis la remplace.</p></div>
     <div class="dialog-actions"><button class="btn secondary" data-action="keep-local">Garder cet appareil</button><button class="btn primary" data-action="accept-cloud">Charger la version en ligne</button></div>`);
 });
@@ -1952,15 +1978,28 @@ actions["accept-cloud"] = async () => {
 };
 
 let ready = false;
+// Shows what came from elsewhere without moving the page. A pending "Annuler" would undo it too.
+function showNews(message = "") {
+  replaced = false;
+  if (dialog.open) dialog.close();
+  const offset = window.scrollY;
+  openPath();
+  window.scrollTo(0, offset);
+  tell(message);
+}
+const news = () => window.whistAuth?.notebook?.members > 1 ? "Carnet mis à jour." : "Carnet mis à jour depuis un autre appareil.";
 // Pick up changes made on another device, and send what could not be sent earlier.
-async function refreshCloud() {
+async function refreshCloud(quiet = false) {
   if (!ready || document.hidden || cloud.conflicted()) return;
   replaced = false;
-  await cloud.load();
-  if (!replaced) return;
-  if (dialog.open) dialog.close();
-  openPath();
-  tell("Carnet mis à jour depuis un autre appareil.");
+  await cloud.load({quiet});
+  if (replaced) showNews(quiet ? "" : news());
+}
+// While a shared notebook is on screen, follow what the others write down. Never under someone's fingers.
+function followOthers() {
+  if (!(window.whistAuth?.notebook?.members > 1) || dialog.open || !["home", "board", "history", "statistics"].includes(page)) return;
+  if (document.activeElement?.matches("input,select,textarea")) return;
+  void refreshCloud(true);
 }
 function startNavigation() {
   ready = true;
@@ -1990,16 +2029,14 @@ if (viewer) {
     // Open at once on the copy kept on this device, then catch up in the background.
     startNavigation();
     replaced = false;
-    void cloud.load({remote}).then(() => {
-      if (!replaced) return;
-      if (dialog.open) dialog.close();
-      openPath();
-      tell("Carnet mis à jour depuis un autre appareil.");
-    });
+    void cloud.load({remote}).then(() => { if (replaced) showNews(news()); });
   }
+  setInterval(followOthers, 15000);
   window.addEventListener("online", () => {void refreshCloud();});
   document.addEventListener("visibilitychange", () => {void refreshCloud();});
 } else startNavigation();
+// The name or the members of the notebook changed: these two screens show them.
+if (window.whistAuth) window.whistAuth.refresh = () => { if (ready && ["home", "settings"].includes(page) && !dialog.open) render(); };
 if (!viewer) {
   const backup = document.querySelector("#backup-button");
   backup.hidden = false;

@@ -7,6 +7,19 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.22.0 — 2027-01-01
+
+### Ajouté
+- Un carnet par groupe : chacun crée le sien, lui donne un nom et invite les joueurs avec un lien, un code QR ou un code à recopier. Tous les membres voient et notent les mêmes parties.
+- Plusieurs carnets par compte : on passe de l’un à l’autre depuis le nom du carnet, sur l’accueil.
+- L’application s’utilise sans compte. Le carnet reste alors sur l’appareil et peut devenir celui d’un groupe plus tard.
+- Création de compte ouverte à tous, et suppression du compte depuis les réglages.
+- La personne qui gère un carnet peut le renommer, retirer ou bloquer un membre et remplacer l’invitation.
+
+### Modifié
+- Les ajouts de plusieurs membres se réunissent tout seuls. Le choix entre deux versions ne reste que si la même partie a été modifiée des deux côtés.
+- Un carnet partagé se met à jour pendant qu’on le regarde.
+
 ## 1.21.1 — 2027-01-01
 
 ### Corrigé

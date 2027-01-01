@@ -5,7 +5,8 @@ import {createCloudStore} from "../cloud.mjs";
 // A stand-in for the storage API: one record guarded by its revision.
 function server(record = {revision:0, snapshot:null}) {
   const api = {record, offline:false, dropAnswers:0, status:null, puts:0};
-  globalThis.fetch = async (_url, options = {}) => {
+  globalThis.fetch = async (url, options = {}) => {
+    api.url = url;
     if (api.offline) throw TypeError("network");
     if (api.status) return new Response("{}", {status:api.status});
     if (options.method !== "PUT") return Response.json(api.record);
@@ -27,6 +28,10 @@ function device(state, meta = {}) {
     report(message, action) { local.reports.push(action ?? "ok"); local.message = message; },
     hasLocal:value => value.history.length > 0,
     onSessionLost() { local.lost = true; },
+    onAccessLost() { local.out = true; },
+    onMerged() { local.merged = true; },
+    base:meta.base,
+    notebook:meta.notebook,
     revision:meta.revision ?? null,
     dirty:meta.dirty === true,
   });
@@ -109,4 +114,41 @@ test("an expired session is not reported as being offline", async () => {
   await local.store.load();
   assert.match(local.message, /session a expiré/);
   assert.equal(local.lost, true);
+});
+
+const full = (...ids) => ({active:null, groups:[], roster:[], history:ids.map((id, index) => ({id, finished:10 - index, players:[], rounds:[]}))});
+
+test("another member's game saved in the meantime joins this one", async () => {
+  const api = server({revision:4, snapshot:full("old")});
+  const local = device(full("old"), {revision:4, base:full("old"), notebook:"n1"});
+  await local.store.load();
+  api.record = {revision:5, snapshot:full("theirs", "old")};
+  local.state = {...full("old"), history:[{id:"mine", finished:99, players:[], rounds:[{values:[1]}]}, ...full("old").history]};
+  local.store.save();
+  await settle();
+  assert.equal(local.store.conflicted(), false);
+  assert.equal(local.merged, true);
+  assert.deepEqual(api.record.snapshot.history.map(game => game.id).sort(), ["mine", "old", "theirs"]);
+  assert.equal(api.record.revision, 6);
+  assert.deepEqual(local.meta, {revision:6, dirty:false});
+  assert.match(api.url, /\?notebook=n1$/);
+});
+
+test("changes made offline join what the others did", async () => {
+  const api = server({revision:5, snapshot:full("theirs", "old")});
+  const local = device(full("old", "mine"), {revision:4, dirty:true, base:full("old")});
+  await local.store.load();
+  await settle();
+  assert.equal(local.store.conflicted(), false);
+  assert.equal(api.record.snapshot.history.length, 3);
+  assert.equal(local.store.pending(), false);
+});
+
+test("someone removed from a notebook is told, and keeps their session", async () => {
+  const api = server();
+  api.status = 403;
+  const local = device({history:[], groups:[]});
+  await local.store.load();
+  assert.equal(local.out, true);
+  assert.equal(local.lost, undefined);
 });
