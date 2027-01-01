@@ -19,19 +19,16 @@ jobs:
       KEY_ID: XGTY6AM4KC
       ISSUER_ID: 8fdd5aab-f7a0-474e-96bf-8a91947836b8
     steps:
-      - name: Check that the private key exists
-        env:
-          PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
-        run: |
-          if [ -z "$PRIVATE_KEY" ]; then echo "::error::Le secret APPLE_PRIVATE_KEY manque dans GitHub."; exit 1; fi
-          # A wrong or half-pasted file would otherwise only fail after the whole build.
-          if ! printf '%s\n' "$PRIVATE_KEY" | openssl pkey -noout 2>/dev/null; then
-            echo "::error::APPLE_PRIVATE_KEY n'est pas une clé complète. Colle tout le texte du fichier .p8, lignes BEGIN et END comprises."; exit 1
-          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check the private key before the long build
+        env:
+          PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+        run: |
+          node ios-app/apple-key.mjs "$RUNNER_TEMP/check.p8"
+          rm -f "$RUNNER_TEMP/check.p8"
       - run: npm ci
       - run: npm test
       - run: npm ci
@@ -53,7 +50,7 @@ jobs:
         run: |
           key="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$key"' EXIT
-          (umask 077; printf '%s\n' "$PRIVATE_KEY" > "$key")
+          node apple-key.mjs "$key"
           # Apple creates and keeps the signing certificate itself, which needs a key with the Admin role.
           xcodebuild -exportArchive -archivePath build/Whist.xcarchive \
             -exportOptionsPlist ExportOptions.plist -exportPath build/export \
