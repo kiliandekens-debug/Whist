@@ -7,6 +7,14 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.26.0 — 2027-01-01
+
+### Ajouté
+- « Jouer contre l’app », depuis l’accueil : une vraie partie de Whist ou de Rikiki contre trois adversaires, sans connexion, en trois niveaux. Ces parties restent sur l’appareil et ne comptent pas dans les classements.
+- Whist : propositions, maintien, solo quand personne ne suit, donne double quand tout le monde passe, surenchères, trou, misères, piccolo, abondances et chelems, avec les points du barème.
+- Un conseil à la demande, et après chaque donne les quatre mains ouvertes avec l’erreur la plus coûteuse.
+- Rikiki : une donne du jour, la même pour tout le monde.
+
 ## 1.24.0 — 2027-01-01
 
 ### Ajouté

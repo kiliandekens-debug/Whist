@@ -1,7 +1,7 @@
 // Keeps a copy of the app shell so the notebook opens at once, with or without a connection.
 // Pages are served from the copy; each opening fetches a fresh one in the background for next time.
-const cacheName = "whist-shell-v3";
-const shell = ["/index.html", "/app.mjs", "/cloud.mjs", "/score.mjs", "/players.mjs", "/style.css",
+const cacheName = "whist-shell-v4";
+const shell = ["/index.html", "/app.mjs", "/cloud.mjs", "/score.mjs", "/players.mjs", "/engine.mjs", "/solo.mjs", "/style.css",
   "/cards.svg", "/icon.svg", "/apple-touch-icon.png", "/boot.mjs", "/auth.mjs", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png",
   "/fonts/gabarito.woff2", "/fonts/figtree.woff2"];
 

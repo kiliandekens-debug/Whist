@@ -40,6 +40,14 @@ Quand deux membres modifient le carnet en même temps, `mergeNotebooks` (`cloud.
 réunit leurs changements. On ne choisit une version que si la même partie a changé
 des deux côtés.
 
+## Jouer contre l’app
+
+`engine.mjs` contient les règles et les adversaires, `solo.mjs` les écrans. Un adversaire
+imagine des donnes possibles d’après ce qu’il voit et entend, joue chaque carte permise
+jusqu’au bout de ces donnes et garde la meilleure. Il ne reçoit jamais les mains cachées
+(`viewFor`, vérifié par un test). Ces parties sont gardées sous `whist-solo-v1` sur
+l’appareil, hors du carnet et de sa synchronisation.
+
 ## Tests
 
 `npm test` vérifie le barème, le répertoire de joueurs et la synchronisation.

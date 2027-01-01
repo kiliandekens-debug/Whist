@@ -1,6 +1,7 @@
 import {createCloudStore, canonical} from "./cloud.mjs";
 import {modes, contracts, byId, rolesFor, calculateRound, declarationWon, passedDeal, passedRound, removeRound, rikikiPlan, rikikiPoints, speakingOrder, closedBid, placeBid, placeTricks, changeChair} from "./score.mjs";
 import {cleanNotebook, validGame, playerKey, findPlayer, matchingPlayers, migratePlayers, registerPlayer, renamePlayer, playerStatistics, overallStatistics, playerSummary} from "./players.mjs";
+import {createSolo} from "./solo.mjs";
 
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#dialog");
@@ -37,7 +38,7 @@ function normalize(snapshot) {
 }
 const pagePaths = {
   home:"/accueil", setup:"/nouvelle-partie", rikiki:"/nouvelle-partie/rikiki", board:"/partie", help:"/regles",
-  history:"/historique", rules:"/bareme", groups:"/groupes", settings:"/reglages", players:"/joueurs", statistics:"/classements",
+  history:"/historique", rules:"/bareme", groups:"/groupes", settings:"/reglages", players:"/joueurs", statistics:"/classements", solo:"/contre-l-app",
 };
 const pagesByPath = new Map(Object.entries(pagePaths).map(([screen,path]) => [path,screen]));
 let page = "home";
@@ -232,12 +233,14 @@ function openPath() {
     }
   }
   if (next === "board" && !data.active) next = "home";
+  // News from the notebook also pass here; they must not take anyone away from the table.
+  if (next === "solo" && page !== "solo") solo.enter();
   if (next === "rikiki" && !(draft?.type === "rikiki" && validNames(draft.players, "rikiki"))) next = "setup";
   if (next === "setup" && !draft) draft = makeDraft();
   go(next,true);
 }
 function render() {
-  const screens = {watch:watchView, help:helpPage, rikiki:rikikiOptions, home, setup, board, history, archive, rules, groups, settings:settingsPage, players:playersPage, profile:playerProfile, statistics:statisticsPage};
+  const screens = {solo:solo.view, watch:watchView, help:helpPage, rikiki:rikikiOptions, home, setup, board, history, archive, rules, groups, settings:settingsPage, players:playersPage, profile:playerProfile, statistics:statisticsPage};
   try {
     app.innerHTML = screens[page]();
   } catch (error) {
@@ -247,7 +250,7 @@ function render() {
       <div class="stack-actions"><button class="btn secondary" data-action="export-data">Exporter le carnet</button><button class="btn primary" data-action="reload">Recharger</button></div></div></section>`;
   }
   // Screens that belong to one game take its colours and its name.
-  document.body.dataset.game = ["board", "watch"].includes(page) ? kindOf(data.active ?? data.history[0]) : page === "archive" ? kindOf(viewedGame)
+  document.body.dataset.game = page === "solo" ? solo.kind : ["board", "watch"].includes(page) ? kindOf(data.active ?? data.history[0]) : page === "archive" ? kindOf(viewedGame)
     : ["setup", "rikiki"].includes(page) ? kindOf(draft) : page === "statistics" && statsContract === "rikiki" ? "rikiki" : "whist";
   document.body.dataset.page = page;
   // The iPhone app carries the colour at the top of a screen behind the clock, and the last one of the home screen behind the tabs.
@@ -308,7 +311,7 @@ function home() {
         <div class="field-actions"><button class="btn primary" data-action="resume">Continuer</button><button class="btn on-field" data-action="new" data-value="${kind}">Nouvelle</button></div>`;
     } else if (last) body = `<div class="last-table"><span class="stack">${present(last).map((_, chair) => avatar(chair)).join("")}</span><p class="field-note">${present(last).map(seat => escape(last.players[seat])).join(", ")}</p></div>
         <div class="field-actions"><button class="btn primary" data-action="replay" data-value="${kind}">Rejouer ensemble</button><button class="btn on-field" data-action="new" data-value="${kind}">Autre table</button></div>`;
-    return `<section class="field home-panel${game && index === 0 ? " is-playing" : ""}" data-kind="${kind}">${gameArt(kind)}<div class="wrap">${bar}<div class="home-body"><${name}>${gameNames[kind]}</${name}>${body}</div></div></section>`;
+    return `<section class="field home-panel${game && index === 0 ? " is-playing" : ""}" data-kind="${kind}">${gameArt(kind)}<div class="wrap">${bar}<div class="home-body"><${name}>${gameNames[kind]}</${name}>${body}<button type="button" class="pill solo-link" data-action="solo" data-value="${kind}">${icon("dealer")}Jouer contre l’app</button></div></div></section>`;
   };
   return `<div class="screen home-screen">${[lead, lead === "whist" ? "rikiki" : "whist"].map(panel).join("")}</div>`;
 }
@@ -1560,7 +1563,14 @@ app.addEventListener("invalid", event => {
   const group = event.target.closest?.(".rule-group");
   if (group && group.dataset.group !== rulesTab) showRules(group.dataset.group);
 }, true);
+// Playing alone: kept on this device whatever the notebook. It uses the points this notebook is set to.
+const solo = createSolo({app, render, isOpen:() => page === "solo" && !viewer,
+  rulesFor:kind => kind === "whist" ? {overrides:structuredClone(data.overrides), piccolo:data.piccolo}
+    : {success:10, trick:2, miss:2, hook:true, ...data.rikikiSettings},
+  ui:{shape, icon, avatar, gameArt, gameShape, gameNames, roundButton, signed, plural}});
 const actions = {
+  ...solo.actions,
+  solo(kind) { draft = null; solo.enter(kind); go("solo"); },
   home() { draft = null; go("home"); },
   new(kind) {
     draft = makeDraft();
