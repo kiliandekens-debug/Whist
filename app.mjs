@@ -455,11 +455,13 @@ function helpPage() {
 }
 function settingsPage() {
   const row = (action, path, title, note) => `<a class="row-link" href="${path}" data-action="${action}"><span class="row-main"><strong>${title}</strong><small>${note}</small></span>${icon("next")}</a>`;
+  const link = (part, title, note) => `<a class="row-link" href="${native?.origin ?? ""}/confidentialite${part}" target="_blank" rel="noopener"><span class="row-main"><strong>${title}</strong><small>${note}</small></span>${icon("next")}</a>`;
   return `<section class="screen"><div class="wrap narrow section"><div class="page-bar">${back("home")}</div>${head("Réglages")}
     <div class="rows">${row("rules", "/bareme", "Barème du whist", "Les points de chaque contrat")}
       ${row("groups", "/groupes", "Groupes de joueurs", data.groups.length ? data.groups.length + " groupe" + plural(data.groups.length) + " enregistré" + plural(data.groups.length) : "Retrouver ses tables habituelles")}
       ${row("help", "/regles", "Comment jouer", "L’essentiel du Whist et du Rikiki")}
-      <a class="row-link" href="${native?.origin ?? ""}/confidentialite" target="_blank" rel="noopener"><span class="row-main"><strong>Aide et confidentialité</strong><small>Nous écrire, et ce que deviennent tes données</small></span>${icon("next")}</a></div>
+      ${link("#aide", "Signaler un problème", "Une panne ou un contenu déplacé")}
+      ${link("", "Confidentialité", "Ce que deviennent tes données")}</div>
   </div></section>`;
 }
 // Validated together as a categorical palette on the app surface; names are always shown beside them.
