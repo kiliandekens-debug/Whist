@@ -19,6 +19,13 @@ personne est membre du carnet demandé. Mettre en place le SQL et la fonction av
 Le proxy Vercel transmet uniquement le jeton Supabase et le contexte de
 déploiement. Les aperçus utilisent un espace de sauvegarde distinct.
 
+`supabase/whist-backups.sql`, à exécuter ensuite, garde les versions récentes de chaque
+carnet. Un déclencheur les crée à chaque changement important ; seule la personne qui gère
+le carnet peut y revenir, par `whist_backups` et `whist_restore_backup`.
+
+La `Content-Security-Policy` de `vercel.json` contient l’empreinte du script écrit dans
+`index.html` : si ce script change, un test donne l’erreur et l’empreinte est à refaire.
+
 
 ## Synchronisation et hors connexion
 

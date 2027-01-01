@@ -12,6 +12,8 @@ const problems = {
   too_many:"Tu as déjà 20 carnets, le maximum.",
   not_member:"Tu n’as plus accès à ce carnet.",
   not_owner:"Seule la personne qui gère le carnet peut faire ça.",
+  backup:"Cette version n’est plus gardée. Choisis-en une autre.",
+  unsaved:"Des modifications ne sont pas encore sauvegardées en ligne. Attends un instant, puis réessaie.",
   session:"Ta session a expiré. Recharge la page pour te reconnecter.",
 };
 export const explain = error => problems[error?.message] ?? offline;
@@ -155,6 +157,36 @@ export function notebookScreens(account) {
     });
   }
 
+  const moment = value => {
+    const text = new Intl.DateTimeFormat("fr-BE", {weekday:"long", day:"numeric", month:"long", hour:"2-digit", minute:"2-digit"}).format(new Date(value));
+    return text[0].toUpperCase() + text.slice(1);
+  };
+  const content = ({games, playing}) => (games ? games + " partie" + plural(games) + " terminée" + plural(games) : "Aucune partie terminée") + (playing ? ", une en cours" : "");
+  async function openBackups(notebook) {
+    const versions = await rpc("whist_backups", {notebook:notebook.id});
+    panel("Revenir en arrière", `<p class="body-copy">${versions.length
+      ? "Une partie effacée, une erreur ? Choisis le moment où « " + escape(notebook.name) + " » était encore bon."
+      : "Aucune version gardée pour l’instant. Une copie se fait toute seule quand le carnet change."}</p>
+      <div class="rows">${versions.map(version => row("restore", moment(version.saved_at), content(version), version.revision)).join("")}</div>
+      <button class="btn secondary" type="button" data-do="back">Retour au carnet</button>`, {
+      restore:button => {
+        const version = versions.find(item => String(item.revision) === button.dataset.value);
+        panel("Reprendre cette version ?", `<p class="body-copy">${moment(version.saved_at)} : ${content(version).toLowerCase()}. Elle remplacera le carnet pour tous ses membres.</p>
+          <p class="hint">Le carnet actuel est gardé aussi : tu pourras y revenir.</p>
+          <button class="btn primary" type="button" data-do="yes">Reprendre cette version</button><button class="btn secondary" type="button" data-do="back">Annuler</button>`, {
+          async yes() {
+            if (account.unsaved()) throw Error("unsaved");
+            await rpc("whist_restore_backup", {notebook:notebook.id, backup:version.revision});
+            location.replace("/accueil");
+          },
+          back:() => openBackups(notebook),
+        });
+      },
+      back:() => open(),
+    });
+  }
+
+  const row = (action, title, note, value = "") => `<button type="button" class="row-link" data-do="${action}" data-value="${escape(value)}"><span class="row-main"><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span>${arrow}</button>`;
   async function open() {
     if (!account.signedIn()) return account.guest();
     panel("Carnet", '<p class="body-copy">Un instant…</p>');
@@ -176,9 +208,8 @@ export function notebookScreens(account) {
     }
     account.update(notebook);
     const others = all.filter(item => item.id !== id);
-    const row = (action, title, note, value = "") => `<button type="button" class="row-link" data-do="${action}" data-value="${escape(value)}"><span class="row-main"><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span>${arrow}</button>`;
     // A preview shares its accounts and notebooks with the real site: nothing there may remove anything.
-    const manage = account.preview ? "" : `<div class="pills">${notebook.owner ? '<button type="button" class="pill" data-do="rename">Renommer</button>' : ""}
+    const manage = account.preview ? "" : `<div class="pills">${notebook.owner ? '<button type="button" class="pill" data-do="rename">Renommer</button><button type="button" class="pill" data-do="backups">Revenir en arrière</button>' : ""}
       ${members.length > 1 ? '<button type="button" class="pill danger" data-do="leave">Quitter ce carnet</button>' : ""}
       ${notebook.owner ? '<button type="button" class="pill danger" data-do="delete">Supprimer ce carnet</button>' : ""}</div>`;
     panel(escape(notebook.name), `<button class="btn primary" type="button" data-do="invite">Inviter des joueurs</button>
@@ -190,6 +221,7 @@ export function notebookScreens(account) {
         ${row("create", "Créer un carnet")}${row("join", "Rejoindre avec un code")}</div>`, {
       invite:() => openInvite(notebook),
       rename:() => openRename(notebook),
+      backups:() => openBackups(notebook),
       remove:button => openRemove(notebook, members.find(person => person.id === button.dataset.value)),
       leave:() => confirmPanel("Quitter le carnet ?", `Tu n’auras plus accès à « ${escape(notebook.name)} ». Les autres gardent toutes les parties${notebook.owner ? ", et le membre le plus ancien gérera le carnet" : ""}.`, "Quitter", async () => {
         await rpc("whist_leave", {notebook:id});

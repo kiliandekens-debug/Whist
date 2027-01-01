@@ -6,7 +6,7 @@ import {PGlite} from "@electric-sql/pglite";
 // A real Postgres with just enough of Supabase around it: its roles, and the account of whoever asks.
 export async function database() {
   const db = new PGlite();
-  await db.exec(`create role anon; create role authenticated; create role service_role;
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; grant usage on schema auth to public;
     create table auth.users (id uuid primary key default gen_random_uuid(), email text, email_confirmed_at timestamptz default now(), is_anonymous boolean default false);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.user', true), '')::uuid $$;`);
@@ -17,6 +17,7 @@ export async function database() {
     insert into whist_state values ('old-owner', 7, '{"history":[],"groups":[]}');
     insert into whist_share (owner_id, token) values ('old-owner', repeat('a', 64));`);
   await db.exec(await sql("whist-notebooks"));
+  await db.exec(await sql("whist-backups"));
   const user = async email => (await db.query("insert into auth.users (email) values ($1) returning id", [email])).rows[0].id;
   // Runs one function as the application would, with no other right than a signed-in person's.
   const as = (id, role = "authenticated") => async (name, ...values) => db.transaction(async tx => {
@@ -115,4 +116,47 @@ test("deleting an account erases it, and only the notebooks nobody else uses", a
   assert.equal(await count(db, "whist_state"), 0);
   assert.equal(await count(db, "whist_share"), 0);
   assert.deepEqual(await ben("whist_notebooks"), [{id:shared, name:"Mardis", owner:true, members:1}]);
+});
+
+test("recent versions are kept, and only the owner goes back to one", async () => {
+  const {db, user, as} = await open();
+  const [anna, ben] = [as(await user("a@x.be")), as(await user("b@x.be"))];
+  const id = await anna("whist_create_notebook", "Mardis", "Anna");
+  await ben("whist_join", await anna("whist_invite", id), "Ben");
+  const games = count => JSON.stringify({history:Array.from({length:count}, (_, at) => ({id:"g" + at})), groups:[]});
+  await db.query("insert into whist_state values ($1, 1, $2)", [id, games(1)]);
+  const write = count => db.query("update whist_state set revision = revision + 1, snapshot = $2 where owner_id = $1", [id, games(count)]);
+  const kept = async () => (await anna("whist_backups", id)).map(version => [version.revision, version.games]);
+  await write(2);
+  await write(3);
+  assert.deepEqual(await kept(), [[1, 1]]);
+  // Everything is wiped within the hour: the notebook as it was just before is kept.
+  await write(0);
+  assert.deepEqual(await kept(), [[3, 3], [1, 1]]);
+  for (const name of ["whist_backups", "whist_restore_backup"]) await assert.rejects(ben(name, id, ...(name === "whist_backups" ? [] : [3])), /not_owner/);
+  await assert.rejects(anna("whist_restore_backup", id, 99), /backup/);
+  await anna("whist_restore_backup", id, 3);
+  const state = (await db.query("select revision, jsonb_array_length(snapshot -> 'history') as games from whist_state where owner_id = $1", [id])).rows[0];
+  assert.deepEqual(state, {revision:5, games:3});
+  assert.deepEqual(await kept(), [[4, 0], [3, 3], [1, 1]]);
+  // A bad day cannot push out the older days, and the number of versions stays bounded.
+  await db.query("update whist_backup set saved_at = saved_at - interval '2 days' where owner_id = $1 and revision = 1", [id]);
+  for (let turn = 0; turn < 15; turn++) { await write(5); await write(0); }
+  const last = await kept();
+  assert.equal(last.length, 12);
+  assert.deepEqual(last.slice(-2), [[3, 3], [1, 1]]);
+  await assert.rejects(db.transaction(async tx => { await tx.exec("set local role service_role"); await tx.query("select * from public.whist_backup"); }), /permission denied/);
+  await anna("whist_delete_notebook", id);
+  assert.equal(await count(db, "whist_backup", `owner_id = '${id}'`), 0);
+});
+
+test("the storage function still writes, without any right on the versions", async () => {
+  const {db, user, as} = await open();
+  const id = await as(await user("a@x.be"))("whist_create_notebook", "Mardis", "Anna");
+  await db.transaction(async tx => {
+    await tx.exec("set local role service_role");
+    await tx.query("insert into public.whist_state values ($1, 1, '{\"history\":[]}')", [id]);
+    await tx.query("update public.whist_state set revision = 2, snapshot = '{\"history\":[1]}' where owner_id = $1", [id]);
+  });
+  assert.equal(await count(db, "whist_backup", `owner_id = '${id}'`), 1);
 });
