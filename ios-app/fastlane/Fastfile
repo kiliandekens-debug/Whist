@@ -9,7 +9,10 @@ platform :ios do
       key_filepath: ENV.fetch("KEY_FILE")
     )
     submit = options[:submit].to_s == "true"
+    # Apple refuses the notes until the contact and the demo account are filled in on App Store Connect.
+    review = submit ? {app_review_information: {notes: File.read("review_notes.txt")}} : {}
     upload_to_app_store(
+      **review,
       api_key: key,
       app_identifier: "be.kadeon.whist",
       app_version: ENV.fetch("APP_VERSION"),
