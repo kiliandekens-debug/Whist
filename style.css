@@ -669,7 +669,7 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 }
 :is(.seat,.solo-line) small.is-set {background:#fff;color:#13211a}
 :is(.seat,.solo-line) small.is-good {background:var(--accent);color:var(--on-accent)}
-.seat small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
+:is(.seat,.solo-line) small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
 .seat .avatar,.solo-line .avatar {position:relative;width:44px;height:44px}
 .solo-line .avatar {width:36px;height:36px}
 .seat.is-turn .avatar {box-shadow:0 0 0 3px var(--field),0 0 0 6px var(--accent)}

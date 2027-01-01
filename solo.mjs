@@ -272,7 +272,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     const button = (bid, span, label = null) => keyButton("solo-bid", list.indexOf(bid), label ?? (bid.type === "propose" ? "Proposer" : bid.type === "hold" ? "Maintenir" + signOf(bid.suit) : bid.type === "alone" ? contractName(bid.id) : bidName(bid).replace("Suis", "Suivre").replace("Monte", "Monter")), {on:null, span, hint:same(bid)});
     const suited = list.filter(bid => ["propose", "alone", "hold"].includes(bid.type) && bid.suit != null);
     const open = suitOrder.filter(value => suited.some(bid => bid.suit === value));
-    if (!open.includes(suit)) suit = open.toSorted((a, b) => game.hands[0].filter(card => suitOf(card) === b).length - game.hands[0].filter(card => suitOf(card) === a).length)[0] ?? null;
+    if (!open.includes(suit)) suit = [...open].sort((a, b) => game.hands[0].filter(card => suitOf(card) === b).length - game.hands[0].filter(card => suitOf(card) === a).length)[0] ?? null;
     const own = list.filter(bid => ["propose", "alone", "hold"].includes(bid.type) && (bid.suit == null || bid.suit === suit));
     const isBasic = bid => ["propose", "hold"].includes(bid.type) || basic.includes(bid.id);
     const first = own.filter(isBasic);
