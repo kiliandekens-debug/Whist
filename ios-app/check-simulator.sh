@@ -6,7 +6,7 @@ id=be.kadeon.whist
 mkdir -p build/shots
 device=$(xcrun simctl list devices available -j | node -e '
   const {devices} = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  const phone = Object.values(devices).flat().filter(d => /^iPhone 1\d/.test(d.name)).at(-1);
+  const phone = Object.values(devices).flat().filter(d => /^iPhone 1\d Pro Max/.test(d.name)).at(-1);
   if (!phone) throw Error("No iPhone simulator");
   console.error(phone.name);
   console.log(phone.udid);')

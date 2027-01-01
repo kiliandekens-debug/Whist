@@ -7,6 +7,11 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.21.1 — 2027-01-01
+
+### Corrigé
+- App iPhone : la couleur de l’écran monte derrière l’heure et la Dynamic Island, et la barre du bas de l’accueil prend la couleur du dernier jeu.
+
 ## 1.21.0 — 2026-12-31
 
 ### Ajouté

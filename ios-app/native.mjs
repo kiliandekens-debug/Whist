@@ -45,9 +45,13 @@ offer("wakeLock", {
   },
 });
 
-// The clock follows the theme chosen in the notebook, not only the one of the phone.
+// The clock is white on a dark theme and on the colour of a game, black on a white page.
 const matchClock = () => {
-  void SystemBars.setStyle({style:root.dataset.theme === "dark" ? SystemBarsStyle.Dark : SystemBarsStyle.Light}).catch(() => {});
+  const light = root.dataset.theme === "dark" || document.body.hasAttribute("data-painted");
+  void SystemBars.setStyle({style:light ? SystemBarsStyle.Dark : SystemBarsStyle.Light}).catch(() => {});
 };
 new MutationObserver(matchClock).observe(root, {attributes:true, attributeFilter:["data-theme"]});
+new MutationObserver(matchClock).observe(document.body, {attributes:true, attributeFilter:["data-painted"]});
 matchClock();
+const markScroll = () => root.toggleAttribute("data-scrolled", window.scrollY > 0);
+window.addEventListener("scroll", markScroll, {passive:true});
