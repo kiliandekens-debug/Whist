@@ -62,9 +62,9 @@ publique Supabase, déjà visible dans le navigateur.
 Chaque pull request compile l’app et l’ouvre dans un simulateur ; les captures
 sont jointes au résultat. Pour envoyer une version à TestFlight : onglet Actions
 de GitHub, « Envoyer sur TestFlight », « Run workflow ». Le numéro de version est
-celui de `package.json`. Il faut trois secrets GitHub :
-`APPLE_KEY_ID`, `APPLE_ISSUER_ID` et `APPLE_PRIVATE_KEY` (le contenu du fichier
-`.p8`). La clé App Store Connect doit avoir le rôle Admin, sinon Apple refuse de
+celui de `package.json`. Il faut un secret GitHub, `APPLE_PRIVATE_KEY` : le contenu
+du fichier `.p8`. Les identifiants de la clé et de l’équipe, qui ne sont pas
+secrets, sont dans `testflight.yml` et `ExportOptions.plist`. La clé App Store Connect doit avoir le rôle Admin, sinon Apple refuse de
 signer l’app.
 
 Une version mise en ligne sur le site n’arrive dans l’app qu’au prochain envoi.
