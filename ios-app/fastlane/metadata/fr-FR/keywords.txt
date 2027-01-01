@@ -1,0 +1,1 @@
+score,points,cartes,compteur,marque,couleur,misère,solo,abondance,pli,annonce,classement,joueurs

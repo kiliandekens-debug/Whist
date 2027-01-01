@@ -71,7 +71,7 @@ function showLogin(message = "", creating = false) {
       ${creating ? '<label>Ton prénom<input id="login-name" autocomplete="given-name" required maxlength="30"></label>' : ""}
       <label>Ton adresse e-mail<input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="prenom@exemple.be"></label>
       <label>Ton mot de passe<input id="login-password" type="password" autocomplete="${creating ? "new-password" : "current-password"}" ${creating ? 'required minlength="8"' : ""} maxlength="200"></label>
-      ${creating ? '<p class="hint">Au moins 8 caractères.</p>' : ""}
+      ${creating ? '<p class="hint">Au moins 8 caractères. <a href="' + site + '/confidentialite" target="_blank" rel="noopener">Ce que deviennent tes données</a></p>' : ""}
       <button class="btn primary" type="submit">${creating ? "Créer mon compte" : "Se connecter"}</button>
       <p id="login-status" role="status" aria-live="polite"></p>
       ${creating ? "" : `<div class="pills"${native ? " hidden" : ""}><button class="pill" type="button" id="login-link">Recevoir un lien par e-mail</button>

@@ -1,0 +1,7 @@
+Whist & Rikiki is a score keeper for two card games played with real cards, popular in Belgium. There is no card play, betting or money in the app.
+
+The app works without an account: tap "Continuer sans compte" if asked, then "Jouer", enter the players and write down the deals. An account is only needed to share a notebook with a group or to use it on several devices. The demo account opens a notebook that already has games in it.
+
+Notebooks are private: people join only through an invitation. The person who manages a notebook can remove or block a member and replace the invitation.
+
+To delete an account: "Réglages" (top right of the home screen), then "Supprimer mon compte". To report content: "Réglages", then "Signaler un problème".

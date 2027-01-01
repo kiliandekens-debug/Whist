@@ -1,0 +1,124 @@
+// Draws the App Store pictures (1320 x 2868) from the real screens, with made-up players and games.
+// Needs Playwright: node fastlane/screenshots.mjs
+import {createServer} from "node:http";
+import {readFile} from "node:fs/promises";
+import {createRequire} from "node:module";
+import {extname, join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {byId, calculateRound, rikikiPlan, rikikiPoints} from "../../score.mjs";
+
+const {chromium} = createRequire(import.meta.url)("playwright");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const output = fileURLToPath(new URL("screenshots/fr-FR/", import.meta.url));
+const types = {".mjs":"text/javascript", ".css":"text/css", ".svg":"image/svg+xml", ".png":"image/png", ".woff2":"font/woff2", ".html":"text/html"};
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url, "http://localhost").pathname;
+  const file = extname(path) ? path : "/index.html";
+  try {
+    const body = await readFile(join(root, file));
+    response.writeHead(200, {"Content-Type":types[extname(file)] ?? "application/octet-stream"}).end(body);
+  } catch { response.writeHead(404).end(); }
+}).listen(0);
+const origin = "http://localhost:" + server.address().port;
+
+const names = ["Louise", "Karim", "Sophie", "Thomas", "Nora"];
+const roster = names.map((nickname, index) => ({id:"p" + index, nickname, aliases:[]}));
+const base = {scoringVersion:2, overrides:{}, piccolo:false};
+const day = 86400000;
+const evening = Date.parse("2027-01-08T22:40:00+01:00");
+
+function whist(deals, dealer, count = 4) {
+  const game = {...base, players:names.slice(0, count), playerIds:roster.slice(0, count).map(player => player.id), dealer, rounds:[]};
+  for (const [contract, takers, tricks] of deals) {
+    const entries = takers.map(seat => ({seat, tricks:null, ...(byId[contract].outcomeOnly ? {won:tricks === byId[contract].target} : {})}));
+    const values = calculateRound(game, game.rounds.length, byId[contract], entries, tricks, false, {});
+    game.rounds.push({contract, entries, tricks, doubled:false, rules:{}, values});
+  }
+  return game;
+}
+function rikiki(deals, dealer, max) {
+  const rules = {success:10, trick:2, miss:2};
+  const settings = {min:1, max, shape:"updown", ...rules, hook:true, dealer};
+  const plan = rikikiPlan(1, max);
+  return {...base, type:"rikiki", players:names, playerIds:roster.map(player => player.id), dealer, plan, rules, hook:true, settings,
+    rounds:deals.map(([bids, tricks], index) => {
+      if (tricks.reduce((sum, made) => sum + made, 0) !== plan[index]) throw Error("Deal " + index + " does not add up");
+      return {cards:plan[index], bids, tricks, values:bids.map((bid, seat) => rikikiPoints(bid, tricks[seat], rules))};
+    })};
+}
+const evenings = [
+  whist([["duo8", [0, 2], 9], ["solo6", [1], 7], ["duo9", [1, 3], 10], ["small", [2], 0], ["duo10", [0, 3], 9], ["ab9", [0], 10], ["duo8", [2, 3], 8], ["solo7", [1], 7]], 1),
+  whist([["duo9", [1, 2], 9], ["duo8", [0, 1], 10], ["solo6", [3], 5], ["large", [1], 0], ["duo8", [0, 2], 8]], 2),
+  whist([["solo7", [2], 8], ["duo8", [0, 3], 11], ["duo10", [1, 2], 10], ["solo6", [0], 6], ["trou", [2, 3], 9]], 0),
+  whist([["duo8", [0, 1], 9], ["small", [3], 1], ["ab9", [2], 9], ["duo9", [0, 1], 11], ["solo6", [0], 7]], 3),
+];
+const cards = rikiki([
+  [[0, 1, 0, 0, 1], [0, 1, 0, 0, 0]],
+  [[1, 0, 1, 0, 1], [1, 0, 0, 0, 1]],
+  [[1, 1, 0, 1, 1], [1, 1, 0, 1, 0]],
+  [[2, 1, 0, 1, 1], [2, 1, 0, 0, 1]],
+  [[1, 3, 1, 0, 2], [1, 2, 0, 0, 2]],
+], 0, 7);
+const finished = (game, id, ago) => ({...game, id, finished:evening - ago * day});
+const notebook = {
+  active:null, groups:[], last:names.slice(0, 4), lastPlayerIds:roster.slice(0, 4).map(player => player.id), lastType:"whist",
+  overrides:{}, piccolo:false, roster, rosterVersion:2, rikikiSettings:null,
+  history:[finished(evenings[0], "g1", 0), finished(cards, "g2", 7), finished(evenings[1], "g3", 14), finished(evenings[2], "g4", 21), finished(evenings[3], "g5", 28)],
+};
+const playing = whist([["duo8", [0, 2], 9], ["solo6", [1], 7], ["duo9", [1, 3], 10], ["small", [2], 0], ["duo10", [0, 3], 9], ["duo8", [2, 3], 8]], 1);
+
+const shots = [
+  {name:"1-whist", title:"Touchez.<br>C’est compté.", kind:"whist", path:"/partie", data:{...notebook, active:playing}},
+  {name:"2-rikiki", title:"Le Rikiki,<br>pli par pli", kind:"rikiki", path:"/partie", data:{...notebook, active:cards, lastType:"rikiki"}},
+  {name:"3-classement", title:"Qui mène<br>la bande ?", kind:"whist", path:"/classements", data:notebook},
+  {name:"4-fin", title:"Le podium<br>de la soirée", kind:"rikiki", path:"/historique/g2", data:notebook},
+  {name:"5-accueil", title:"Deux jeux,<br>un carnet", kind:"whist", path:"/accueil", data:notebook, dark:true, shared:{name:"Les vendredis", members:5}},
+];
+const looks = {
+  whist:{back:"#ffc83d", ink:"#123524"},
+  rikiki:{back:"#ff8066", ink:"#1b1750"},
+};
+const browser = await chromium.launch();
+try {
+  for (const {name, title, kind, path, data, dark, shared} of shots) {
+    const context = await browser.newContext({viewport:{width:440, height:956}, deviceScaleFactor:3, isMobile:true, hasTouch:true,
+      colorScheme:dark ? "dark" : "light", locale:"fr-BE", timezoneId:"Europe/Brussels", reducedMotion:"reduce"});
+    const page = await context.newPage();
+    const failures = [];
+    page.on("pageerror", error => failures.push(error.message));
+    await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", {insets:{top:62, bottom:34}});
+    await page.addInitScript(([value, notebook]) => {
+      localStorage.setItem("carnet-whist-v1", value);
+      window.whistNative = {origin:""};
+      if (notebook) window.whistAuth = {notebook, openNotebooks() {}};
+      document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.native = "ios"; });
+    }, [JSON.stringify(data), shared ?? null]);
+    await page.goto(origin + path);
+    await page.locator("#app h1, #app h2").first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const white = await page.evaluate(() => document.body.hasAttribute("data-painted") || document.documentElement.dataset.theme === "dark");
+    const screen = (await page.screenshot()).toString("base64");
+    if (failures.length) throw Error(name + ": " + failures.join(", "));
+    // The same page then becomes the poster, so the fonts are at hand.
+    const {back, ink} = looks[kind];
+    await page.goto(origin + "/confidentialite.html");
+    await page.setContent(`<!doctype html><style>
+      @font-face {font-family:Gabarito;src:url(${origin}/fonts/gabarito.woff2) format("woff2");font-weight:400 900}
+      @font-face {font-family:Figtree;src:url(${origin}/fonts/figtree.woff2) format("woff2");font-weight:300 900}
+      * {box-sizing:border-box}
+      body {margin:0;width:440px;height:956px;overflow:hidden;background:${back};color:${ink}}
+      h1 {margin:0;padding:44px 32px 0;font:800 54px/1 Gabarito;letter-spacing:-.02em}
+      .phone {position:absolute;left:36px;top:196px;width:368px;height:791px;padding:8px;border-radius:58px;background:#0c0f0d}
+      .screen {position:relative;width:352px;height:765px;border-radius:50px;overflow:hidden}
+      img {display:block;width:100%}
+      .island {position:absolute;left:50%;top:11px;width:100px;height:29px;margin-left:-50px;border-radius:15px;background:#000}
+      .clock {position:absolute;left:46px;top:15px;font:600 15px/22px Figtree;color:${white ? "#fff" : "#13211a"}}
+    </style><h1>${title}</h1><div class="phone"><div class="screen"><img src="data:image/png;base64,${screen}"><div class="clock">21:41</div><div class="island"></div></div></div>`);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({path:output + name + ".png", omitBackground:false});
+    await context.close();
+  }
+} finally {
+  await browser.close();
+  server.close();
+}

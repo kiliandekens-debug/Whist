@@ -7,6 +7,11 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.23.0 — 2027-01-01
+
+### Ajouté
+- Une page d’aide et de confidentialité, ouverte depuis les réglages : comment nous écrire, signaler un problème, et ce que deviennent les données.
+
 ## 1.22.0 — 2027-01-01
 
 ### Ajouté

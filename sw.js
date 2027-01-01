@@ -44,6 +44,8 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  // The privacy page stands apart from the notebook and always comes from the site.
+  if (url.pathname.startsWith("/confidentialite")) return;
   const page = request.mode === "navigate";
   if (!page && !shell.includes(url.pathname)) return;
   const key = page ? "/index.html" : url.pathname;
