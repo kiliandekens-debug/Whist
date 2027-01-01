@@ -10,10 +10,7 @@ l’application vient de `package.json`.
 ## 1.24.0 — 2027-01-01
 
 ### Ajouté
-- Créer un compte et se connecter avec Apple, dans l’app iPhone et sur le site.
-
-### Modifié
-- Un nouveau compte se crée seulement avec Apple. Les comptes existants gardent leur mot de passe.
+- Créer un compte ou se connecter avec Apple ou Google, en plus de l’adresse e-mail.
 
 ## 1.23.0 — 2027-01-01
 

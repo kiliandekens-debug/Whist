@@ -4,8 +4,8 @@ import {Directory, Filesystem} from "@capacitor/filesystem";
 import {Share} from "@capacitor/share";
 import {KeepAwake} from "@capacitor-community/keep-awake";
 
-// AppleSignIn is the app's own, in AppleSignIn.swift.
-window.whistNative = {origin:WHIST_ORIGIN, apple:registerPlugin("AppleSignIn")};
+// The app's own, in AppleSignIn.swift and GoogleSignIn.swift.
+window.whistNative = {origin:WHIST_ORIGIN, apple:registerPlugin("AppleSignIn"), google:registerPlugin("GoogleSignIn")};
 const root = document.documentElement;
 root.dataset.native = "ios";
 
