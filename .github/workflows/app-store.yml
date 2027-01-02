@@ -1,14 +1,17 @@
 name: Envoyer sur l'App Store
 
 # Started by hand, after the same version went through "Envoyer sur TestFlight".
-# It only fills in the page. The version is sent to review on App Store Connect, where the demo account is kept.
+# Sending to review needs a draft submission, prepared with "Add for Review" on App Store Connect.
 on:
   workflow_dispatch:
     inputs:
-      check:
-        description: "Essayer seulement la clé Apple, sans rien envoyer"
-        type: boolean
-        default: false
+      task:
+        description: "Que faire"
+        type: choice
+        options:
+          - Remplir la fiche
+          - Vérifier la clé et l'état
+          - Envoyer à la validation
 
 permissions:
   contents: read
@@ -44,13 +47,14 @@ jobs:
         working-directory: ios-app
         env:
           PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
-          CHECK: ${{ inputs.check }}
+          TASK: ${{ inputs.task }}
         run: |
           export KEY_FILE="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$KEY_FILE"' EXIT
           node apple-key.mjs "$KEY_FILE"
-          if [ "$CHECK" = true ]; then
+          if [ "$TASK" != "Remplir la fiche" ]; then
             node apple-capability.mjs "$KEY_FILE"
+            node apple-review.mjs "$KEY_FILE" "$TASK"
             exit
           fi
           export APP_VERSION="$(node -p 'require("../package.json").version')"
