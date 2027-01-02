@@ -11,8 +11,16 @@ RIKIKI
 • Annonces et plis notés un joueur à la fois, dans l’ordre de parole
 • Les chiffres impossibles sont barrés, le dernier résultat se remplit seul
 
+SEUL ? JOUEZ CONTRE L’APP
+• Une vraie partie de Whist ou de Rikiki contre trois adversaires, en trois niveaux
+• Un conseil quand vous hésitez, et l’erreur la plus coûteuse après chaque donne
+• Une donne de Rikiki par jour, la même pour tout le monde
+• Ces parties restent à part : elles ne comptent pas dans vos classements
+
 TOUT LE GROUPE SUIT
 • Un carnet par groupe, à partager avec les autres joueurs
+• On invite avec un lien, un code QR ou un code à recopier
+• Une erreur dans le carnet partagé ? Revenez à une version récente
 • Classements, victoires et réussite de chaque contrat
 • Une fiche par joueur et l’historique de toutes vos parties
 • Le résultat en image, prêt à envoyer
@@ -23,4 +31,4 @@ SIMPLE ET TRANQUILLE
 • Thème clair et thème sombre
 • Gratuit, sans publicité ni suivi
 
-L’application compte les points : elle ne fait pas jouer aux cartes et ne comporte ni mise ni argent.
+Ni mise, ni argent, ni achat : seulement des points.
