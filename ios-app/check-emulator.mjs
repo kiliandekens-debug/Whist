@@ -17,6 +17,12 @@ async function until(what, ready, seconds = 60) {
   picture("echec");
   console.log(shell("dumpsys", "window").split("\n").filter(line => /mCurrentFocus|mFocusedApp/.test(line)).join("\n"));
   console.log(adb("logcat", "-d", "-t", "250").toString());
+  // A frozen app: why the phone says so, the load at that time, and what the app was doing.
+  const frozen = shell("dumpsys", "dropbox", "--print", "data_app_anr");
+  for (const [start, length] of [["Subject:", 3000], ["CPU usage", 2500], ['"main" prio', 5000]]) {
+    const at = frozen.indexOf(start);
+    if (at >= 0) console.log("FROZEN", frozen.slice(at, at + length));
+  }
   throw Error("Never happened: " + what);
 }
 const inFront = () => shell("dumpsys", "activity", "activities").split("\n").some(line => /ResumedActivity/.test(line) && line.includes(id));
