@@ -1,6 +1,7 @@
 import {createClient} from "@supabase/supabase-js";
 import qrcode from "qrcode-generator";
 import {call, createForm, explain, invitationPath, joinForm, notebookScreens, panel} from "./notebooks.mjs";
+import {offerProviders} from "./providers.mjs";
 
 const config = WHIST_CONFIG;
 // The iPhone app runs from its own address: the site stays the one to call and to share.
@@ -52,7 +53,15 @@ if (invited) {
   keep(pendingInvitation, invited[1].toUpperCase());
   history.replaceState(null, "", "/accueil");
 }
-const nameFrom = session => session?.user.user_metadata?.name ?? "";
+// The first name given by Apple or Google, before the account can carry it. Google's own "name" is the full one.
+let givenName = "";
+const nameFrom = session => {
+  const known = session?.user.user_metadata;
+  return (known?.first_name || givenName || known?.name || "").slice(0, 30);
+};
+const signsInWith = (user, way) => !!user?.app_metadata?.providers?.includes(way);
+// Read without waiting for the session, which may need the network.
+const savedUser = () => { try { return JSON.parse(stored("whist-supabase-auth")).user; } catch { return null; } };
 let memberName = "";
 
 const passwordProblem = error => error.name === "AuthRetryableFetchError"
@@ -67,6 +76,7 @@ function showLogin(message = "", creating = false) {
   navigation.hidden = true;
   app.innerHTML = `<section class="wrap narrow page">
     <div class="page-head"><h1>${creating ? "Crée ton compte" : "Connecte-toi"}</h1><p id="login-message"></p></div>
+    <div class="account-form login-providers" id="login-providers" hidden></div>
     <form id="login-form" class="account-form">
       ${creating ? '<label>Ton prénom<input id="login-name" autocomplete="given-name" required maxlength="30"></label>' : ""}
       <label>Ton adresse e-mail<input id="login-email" type="email" autocomplete="username" inputmode="email" required maxlength="254" placeholder="prenom@exemple.be"></label>
@@ -92,7 +102,7 @@ function showLogin(message = "", creating = false) {
   const status = document.querySelector("#login-status");
   const email = () => document.querySelector("#login-email").value.trim();
   async function attempt(waiting, action) {
-    const buttons = form.querySelectorAll("button");
+    const buttons = document.querySelectorAll("#login-form button, #login-providers button");
     buttons.forEach(button => {button.disabled = true;});
     status.textContent = waiting;
     try {
@@ -130,6 +140,7 @@ function showLogin(message = "", creating = false) {
         : "Adresse ou mot de passe incorrect.";
     });
   });
+  void offerOthers(attempt, creating);
   document.querySelector("#login-other").addEventListener("click", () => showLogin(message, !creating));
   document.querySelector("#login-skip").addEventListener("click", () => {
     keep(signedOut, null);
@@ -158,6 +169,33 @@ function showLogin(message = "", creating = false) {
         : "Si un compte existe pour cette adresse, le lien est envoyé. Consulte ta boîte mail et tes courriers indésirables.";
     });
   });
+}
+
+// Adds Apple's and Google's buttons above the form, where they work.
+async function offerOthers(attempt, creating) {
+  const place = document.querySelector("#login-providers");
+  const box = document.createElement("div");
+  box.className = "provider-buttons";
+  place.hidden = false;
+  place.append(box);
+  const offered = await offerProviders(config, box, ask => {
+    void attempt("Connexion…", async () => {
+      const failure = "La connexion n’a pas abouti. Réessaie, ou utilise ton adresse e-mail.";
+      let answer;
+      try { answer = await ask(); }
+      catch { return failure; }
+      if (!answer) return "";
+      givenName = (answer.name ?? "").trim().slice(0, 30);
+      const {data, error} = await client.auth.signInWithIdToken({provider:answer.provider, token:answer.token, nonce:answer.nonce});
+      if (error) return failure;
+      if (givenName && !data.user.user_metadata?.first_name) await client.auth.updateUser({data:{first_name:givenName}});
+      return "Chargement…";
+    });
+  });
+  if (!offered) return place.hidden = true;
+  // A hidden address looks like someone new, and would open an empty account.
+  place.insertAdjacentHTML("beforeend", (creating || !box.querySelector("#login-apple") ? "" : '<p class="hint">Tu as déjà un compte ? Chez Apple, choisis « Partager mon adresse e-mail » pour le retrouver.</p>')
+    + '<p class="or">ou avec ton adresse</p>');
 }
 
 // The door to show when nobody is signed in: an invitation leads to a new account.
@@ -343,7 +381,8 @@ function openDoor(name) {
 }
 
 function openDeleteAccount() {
-  panel("Supprimer ton compte ?", `<p class="body-copy">Ton adresse, ton mot de passe et ton prénom de membre seront effacés. Les carnets dont tu es le seul membre aussi, avec leurs parties. Les carnets partagés restent aux autres membres.</p>
+  const apple = signsInWith(savedUser(), "apple");
+  panel("Supprimer ton compte ?", `<p class="body-copy">Ton compte, ton adresse et ton prénom de membre seront effacés. Les carnets dont tu es le seul membre aussi, avec leurs parties. Les carnets partagés restent aux autres membres.</p>
     <p class="hint">C’est définitif. Pour garder une copie de tes parties, utilise d’abord « Sauvegarde ».</p>
     <button class="btn danger" type="button" data-do="yes">Supprimer mon compte</button>
     <button class="btn secondary" type="button" data-action="close">Annuler</button>`, {
@@ -354,7 +393,13 @@ function openDeleteAccount() {
       try { await client.auth.signOut({scope:"local"}); } catch {}
       own.forEach(name => keep(name, null));
       forgetUser();
-      location.replace("/accueil");
+      const restart = () => location.replace("/accueil");
+      if (!apple) return restart();
+      // Only the person can cut the last tie, which is kept by Apple and not by us.
+      const dialog = panel("Ton compte est supprimé", `<p class="body-copy">Apple garde encore Whist & Rikiki dans la liste de tes apps. Pour l’en retirer sur ton iPhone : Réglages, ton nom, « Se connecter avec Apple », Whist & Rikiki, puis « Supprimer ».</p>
+        <p class="hint"><a href="https://support.apple.com/fr-be/102571" target="_blank" rel="noopener">Voir l’aide d’Apple</a></p>
+        <button class="btn primary" type="button" data-action="close">Terminer</button>`);
+      dialog.addEventListener("close", restart, {once:true});
     },
   });
 }
@@ -398,7 +443,7 @@ function adopt(userId) {
   accountButtons([
     // A preview has its own games, which the follow link does not reach, and never deletes an account.
     ...(config.preview ? [] : [["Lien de suivi", () => manageFollowLink(), "follow"]]),
-    ["Mot de passe", choosePassword],
+    ...(signsInWith(savedUser(), "email") ? [["Mot de passe", choosePassword]] : []),
     ["Déconnexion", async button => {
       if (window.whistAuth.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles resteront sur cet appareil jusqu’à ta prochaine connexion. Te déconnecter quand même ?")) return;
       button.disabled = true;
@@ -573,6 +618,14 @@ client.auth.onAuthStateChange((event, session) => {
   } else if (session) setTimeout(() => {void start(session);}, 0);
 });
 
+// Someone who takes the app off their Apple account on this iPhone is signed out here.
+async function appleRevoked(session) {
+  const apple = session.user.identities?.find(identity => identity.provider === "apple");
+  if (!native || !apple) return false;
+  try { return (await native.apple.state({user:apple.identity_data?.sub ?? apple.id})).revoked; }
+  catch { return false; }
+}
+
 // Checks in the background that the server still knows the session of a notebook already on screen,
 // and picks up its current name and members.
 async function verifySession(userId) {
@@ -580,6 +633,7 @@ async function verifySession(userId) {
   memberName = nameFrom(data?.session);
   if (!navigator.onLine || error?.name === "AuthRetryableFetchError") return;
   if (!data?.session || data.session.user.id !== userId) return sessionLost();
+  if (await appleRevoked(data.session)) return sessionLost();
   let notebooks;
   try { notebooks = await call(client, "whist_notebooks"); }
   catch { return; }

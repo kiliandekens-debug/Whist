@@ -1,10 +1,11 @@
 // Runs first in the iPhone app and gives the pages what Safari normally offers.
-import {SystemBars, SystemBarsStyle} from "@capacitor/core";
+import {registerPlugin, SystemBars, SystemBarsStyle} from "@capacitor/core";
 import {Directory, Filesystem} from "@capacitor/filesystem";
 import {Share} from "@capacitor/share";
 import {KeepAwake} from "@capacitor-community/keep-awake";
 
-window.whistNative = {origin:WHIST_ORIGIN};
+// The app's own, in AppleSignIn.swift and GoogleSignIn.swift.
+window.whistNative = {origin:WHIST_ORIGIN, apple:registerPlugin("AppleSignIn"), google:registerPlugin("GoogleSignIn")};
 const root = document.documentElement;
 root.dataset.native = "ios";
 

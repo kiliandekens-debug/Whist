@@ -37,6 +37,7 @@ jobs:
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Whist.xcarchive -derivedDataPath build/device \
             CODE_SIGNING_ALLOWED=NO -quiet archive
+          bash entitle.sh build/Whist.xcarchive
       - name: Open it and take pictures
         working-directory: ios-app
         run: bash check-simulator.sh

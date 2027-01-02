@@ -7,6 +7,16 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.27.1 — 2027-01-02
+
+### Modifié
+- Les identifiants publics de la connexion Google sont en place. Le bouton apparaît dès que Google est activé.
+
+## 1.27.0 — 2027-01-02
+
+### Ajouté
+- Créer un compte ou se connecter avec Apple ou Google, en plus de l’adresse e-mail.
+
 ## 1.26.1 — 2027-01-01
 
 ### Modifié
