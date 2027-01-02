@@ -34,7 +34,7 @@ async function connect() {
 }
 const run = code => new Promise((resolve, reject) => {
   const number = ++asked;
-  const late = setTimeout(() => reject(Error("No answer: " + code)), 20000);
+  const late = setTimeout(() => reject(Error("No answer: " + code)), 8000);
   const answer = ({data}) => {
     const message = JSON.parse(data);
     if (message.id !== number) return;
@@ -47,7 +47,11 @@ const run = code => new Promise((resolve, reject) => {
   socket.addEventListener("message", answer);
   socket.send(JSON.stringify({id:number, method:"Runtime.evaluate", params:{expression:code, awaitPromise:true, returnByValue:true, userGesture:true}}));
 });
-const page = name => until("the page " + name, () => run(`document.body?.dataset.page === ${JSON.stringify(name)}`));
+// A web view can swap the page it starts with for another one: ask again from the start.
+const page = name => until("the page " + name, async () => {
+  if (await run(`document.body?.dataset.page === ${JSON.stringify(name)}`).catch(() => false)) return true;
+  await connect();
+});
 const back = () => shell("input", "keyevent", "4");
 
 shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed");
@@ -66,11 +70,13 @@ assert.equal(await run("document.documentElement.dataset.native + window.whistNa
 await run("navigator.wakeLock.request('screen').then(lock => lock.release())");
 console.log("site", await run("fetch(whistNative.origin + '/api/whist-state', {headers:{Authorization:'Bearer x'}}).then(answer => answer.status, String)"));
 assert.equal(await run("whistNative.google.authorize({}).catch(error => error.code)"), "failed");
-console.log("Google sans compte", await Promise.race([pause(8000).then(() => "fenêtre ouverte"),
+console.log("Google sans compte", await Promise.race([pause(5000).then(() => "fenêtre ouverte"),
   run("whistNative.google.authorize({clientId:'1-a.apps.googleusercontent.com', nonce:'x'}).catch(error => error.code + ' ' + error.message)")]));
-shell("input", "keyevent", "4");
-await pause(1500);
-if (!inFront()) launch();
+// Without an account on the phone, Google may offer to add one on a screen of its own, which takes a while to come.
+await pause(4000);
+launch();
+await pause(3000);
+await page("home");
 
 // Apple: the browser opens, a wrong answer is refused, and closing it counts as a change of mind.
 const apple = "window.answer = null, whistNative.apple.authorize({nonce:'x'}).then(() => answer = 'ok', error => answer = error.code ?? error.message), 1";
