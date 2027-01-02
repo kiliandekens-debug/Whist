@@ -33,6 +33,14 @@ le carnet peut y revenir, par `whist_backups` et `whist_restore_backup`.
 La `Content-Security-Policy` de `vercel.json` contient l’empreinte du script écrit dans
 `index.html` : si ce script change, un test donne l’erreur et l’empreinte est à refaire.
 
+## Version bêta
+
+Un second projet Vercel, `carnet-whist-beta`, construit la branche `beta` avec `WHIST_BETA=1`.
+`scripts/beta.mjs` lui donne un nom, une icône (`beta/`) et un repère « Bêta ». Sans
+`SUPABASE_URL`, elle garde tout sur l’appareil, sans comptes. Avec une base, il faut la sienne :
+le build refuse celle du vrai site. Ajouter alors son adresse à `connect-src` dans `vercel.json`.
+On fusionne d’abord dans `beta` pour essayer, puis dans `main` pour mettre en ligne.
+
 ## Synchronisation et hors connexion
 
 `sw.js` garde une copie de l’application et l’affiche tout de suite ; chaque

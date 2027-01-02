@@ -54,6 +54,8 @@ svg {width:22px;height:22px;flex:none}
 .wrap {width:100%;max-width:1000px;margin-inline:auto;padding-inline:max(20px,env(safe-area-inset-left)) max(20px,env(safe-area-inset-right))}
 .narrow {max-width:720px}
 .status-bar-fill {display:none}
+/* Only in the beta (scripts/beta.mjs). It never takes a touch nor moves the page. */
+.beta-mark {position:fixed;z-index:60;top:env(safe-area-inset-top);left:50%;transform:translateX(-50%);padding:1px 10px 2px;border-radius:0 0 8px 8px;background:#b3261e;color:#fff;font-size:12px;font-weight:700;pointer-events:none}
 @supports (-webkit-touch-callout:none) {
   @media (display-mode:standalone) {
     /* iOS samples a fixed, opaque element at the top for its status bar. The page's own
