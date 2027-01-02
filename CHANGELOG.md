@@ -17,6 +17,12 @@ l’application vient de `package.json`.
 ### Modifié
 - La page d’aide explique pas à pas comment supprimer son compte, aussi depuis le site.
 
+## 1.28.1 — 2027-01-02
+
+### Modifié
+- Contre l’app, au Whist : chaque bouton dit l’annonce entière, comme « Emballer Annie » ou « Proposer » avec la couleur. Il n’y a plus de couleur à choisir d’abord.
+- Les abondances et les misères s’ouvrent à part. Pour une abondance, on touche l’atout sur la ligne du contrat.
+
 ## 1.28.0 — 2027-01-02
 
 ### Ajouté

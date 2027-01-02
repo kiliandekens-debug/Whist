@@ -754,7 +754,13 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 .solo-suits span {display:grid}
 .solo-pause h2 {font-size:25px}
 .solo-pause p {font-size:17px;line-height:1.35}
-.solo-together button {font-weight:700}
+/* One line for each contract, one key for each trump. */
+.solo-grid {display:grid;grid-template-columns:max-content repeat(4,minmax(0,1fr));gap:6px;align-items:center}
+.solo-grid > span {font:700 15.5px/1.1 var(--display);white-space:nowrap}
+.solo-grid button {display:grid;place-items:center;height:44px;border-radius:14px;background:var(--soft)}
+.solo-grid svg {width:18px;height:18px}
+.solo-grid button > span {display:grid}
+.solo-grid .red-card {color:var(--negative)}
 .red-suit {color:var(--negative)}
 .solo-table .contracts svg {width:15px;height:15px;margin-left:5px;vertical-align:-2px}
 .solo-table .contracts .red-card {color:var(--negative)}
@@ -793,4 +799,6 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
   .solo-trick .card {scale:.86}
   .hand-row + .hand-row {margin-top:-46px}
   .solo-table .contracts button,.solo-suits button {min-height:42px;height:42px}
+  .solo-grid button {height:38px}
+  .solo-table:has(.solo-grid) .solo-felt {min-height:0;overflow:hidden;visibility:hidden}
 }
