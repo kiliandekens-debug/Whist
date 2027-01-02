@@ -210,5 +210,13 @@ test("a damaged copy on the device starts afresh", () => {
     assert.equal(state.level, "normal");
   }
   const match = {kind:"rikiki", level:"hard", seed:1, dealer:0, plan:[1, 2], rounds:[[10, -2, 12, 10]], rules:{}};
-  assert.deepEqual(readSolo(JSON.stringify({level:"hard", match})).match, match);
+  assert.deepEqual(readSolo(JSON.stringify({level:"hard", match})).match, {...match, table:null});
+  // A deal left half-way comes back as it was, unless it was damaged.
+  const game = deal("rikiki", 5, 0, 3, {});
+  announce(game, 1);
+  const kept = {...match, table:{game, mistake:null, pause:null, told:false}};
+  assert.deepEqual(readSolo(JSON.stringify({match:kept})).match.table, kept.table);
+  for (const damage of [{hands:null}, {phase:"end"}, {turn:7}, {kind:"whist"}]) {
+    assert.equal(readSolo(JSON.stringify({match:{...kept, table:{game:{...game, ...damage}}}})).match.table, null);
+  }
 });
