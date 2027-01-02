@@ -17,8 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         # The first has an old web view, which stays between the system's bars; in the second the app goes behind them.
-        android: ['37.2']
-        essai: [1, 2, 3, 4, 5]
+        android: ['36', '37.2']
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
