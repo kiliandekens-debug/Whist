@@ -67,12 +67,29 @@ const notebook = {
 };
 const playing = whist([["duo8", [0, 2], 9], ["solo6", [1], 7], ["duo9", [1, 3], 10], ["small", [2], 0], ["duo10", [0, 3], 9], ["duo8", [2, 3], 8]], 1);
 
+// The last deal of a Rikiki against the app: the advice plays until the table has cards on it and it is our turn.
+const against = {level:"normal", length:"short", record:{whist:[3, 5], rikiki:[6, 9]}, daily:null,
+  match:{kind:"rikiki", daily:false, level:"normal", seed:20270108, dealer:2, plan:[1, 2, 3, 4, 5, 6, 7], rules:{},
+    rounds:[[10, 12, -2, 10], [12, 10, 10, -2], [14, -2, 12, 10], [-2, 12, 14, 12], [14, 10, -4, 12], [12, -2, 14, 10]]}};
+async function playAgainst(page) {
+  await page.locator('[data-action="solo-resume"]').click();
+  const tip = page.locator('[data-action="solo-tip"]');
+  for (let step = 0; step < 6; step++) {
+    await tip.waitFor({timeout:20000});
+    if (step > 1 && await page.locator(".solo-trick > *").count() >= 2) break;
+    await tip.click();
+    await page.locator(".pad .target, .hand-row .is-tip").first().click();
+    await page.waitForTimeout(700);
+  }
+}
+
 const shots = [
   {name:"1-whist", title:"Touchez.<br>C’est compté.", kind:"whist", path:"/partie", data:{...notebook, active:playing}},
   {name:"2-rikiki", title:"Le Rikiki,<br>pli par pli", kind:"rikiki", path:"/partie", data:{...notebook, active:cards, lastType:"rikiki"}},
-  {name:"3-classement", title:"Qui mène<br>la bande ?", kind:"whist", path:"/classements", data:notebook},
-  {name:"4-fin", title:"Le podium<br>de la soirée", kind:"rikiki", path:"/historique/g2", data:notebook},
-  {name:"5-accueil", title:"Deux jeux,<br>un carnet", kind:"whist", path:"/accueil", data:notebook, dark:true, shared:{name:"Les vendredis", members:5}},
+  {name:"3-contre-l-app", title:"Seul ? Jouez<br>contre l’app", kind:"rikiki", path:"/contre-l-app", data:{...notebook, lastType:"rikiki"}, solo:against, before:playAgainst},
+  {name:"4-classement", title:"Qui mène<br>la bande ?", kind:"whist", path:"/classements", data:notebook},
+  {name:"5-fin", title:"Le podium<br>de la soirée", kind:"rikiki", path:"/historique/g2", data:notebook},
+  {name:"6-accueil", title:"Deux jeux,<br>un carnet", kind:"whist", path:"/accueil", data:notebook, dark:true, shared:{name:"Les vendredis", members:5}},
 ];
 const looks = {
   whist:{back:"#ffc83d", ink:"#123524"},
@@ -80,21 +97,23 @@ const looks = {
 };
 const browser = await chromium.launch();
 try {
-  for (const {name, title, kind, path, data, dark, shared} of shots) {
+  for (const {name, title, kind, path, data, dark, shared, solo, before} of shots) {
     const context = await browser.newContext({viewport:{width:440, height:956}, deviceScaleFactor:3, isMobile:true, hasTouch:true,
       colorScheme:dark ? "dark" : "light", locale:"fr-BE", timezoneId:"Europe/Brussels", reducedMotion:"reduce"});
     const page = await context.newPage();
     const failures = [];
     page.on("pageerror", error => failures.push(error.message));
     await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", {insets:{top:62, bottom:34}});
-    await page.addInitScript(([value, notebook]) => {
+    await page.addInitScript(([value, notebook, solo]) => {
       localStorage.setItem("carnet-whist-v1", value);
+      if (solo) localStorage.setItem("whist-solo-v1", solo);
       window.whistNative = {origin:""};
       if (notebook) window.whistAuth = {notebook, openNotebooks() {}};
       document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.native = "ios"; });
-    }, [JSON.stringify(data), shared ?? null]);
+    }, [JSON.stringify(data), shared ?? null, solo ? JSON.stringify(solo) : null]);
     await page.goto(origin + path);
     await page.locator("#app h1, #app h2").first().waitFor();
+    await before?.(page);
     await page.evaluate(() => document.fonts.ready);
     const white = await page.evaluate(() => document.body.hasAttribute("data-painted") || document.documentElement.dataset.theme === "dark");
     const screen = (await page.screenshot()).toString("base64");
