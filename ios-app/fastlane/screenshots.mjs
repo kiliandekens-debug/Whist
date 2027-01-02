@@ -76,7 +76,7 @@ async function playAgainst(page) {
   const tip = page.locator('[data-action="solo-tip"]');
   for (let step = 0; step < 6; step++) {
     await tip.waitFor({timeout:20000});
-    if (step > 1 && await page.locator(".solo-trick > *").count() >= 2) break;
+    if (step > 1 && await page.locator(".seat .card").count() >= 2) break;
     await tip.click();
     await page.locator(".pad .target, .hand-row .is-tip").first().click();
     await page.waitForTimeout(700);

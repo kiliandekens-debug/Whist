@@ -7,11 +7,12 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
-## 1.28.2 — 2027-01-02
+## 1.29.1 — 2027-01-02
 
 ### Modifié
-- Contre l’app, les joueurs portent le début de leur nom au lieu d’un signe de carte, que l’on confondait avec l’atout.
-- Contre l’app, au Whist : pendant les plis, ton camp est en jaune et l’autre en blanc. En haut, chaque camp montre ses joueurs, ses plis et ceux qu’il lui faut.
+- Contre l’app, la table est redessinée : chaque carte est devant le joueur qui l’a posée, et la carte en tête est indiquée.
+- Contre l’app, au Whist : une phrase dit ce que tu dois faire et avec qui. Ton camp est en jaune, l’autre en bleu, avec les plis faits et ceux qu’il faut.
+- Contre l’app, les joueurs portent le début de leur nom au lieu d’un signe de carte, que l’on confondait avec l’atout. Les scores s’affichent pendant les annonces et à la fin de chaque donne.
 
 ## 1.28.1 — 2027-01-02
 

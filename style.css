@@ -675,36 +675,57 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 .solo-scores li {display:grid;justify-items:center;padding:5px 2px 6px;border-radius:14px;background:#0003;font-size:14px;font-weight:600}
 .solo-scores b {font:800 20px/1.1 var(--display)}
 .solo-felt {
-  position:relative;flex:1 1 0;display:grid;grid-template:auto minmax(0,1fr) / 96px minmax(0,1fr) 96px;min-height:200px;width:100%;max-width:560px;margin-inline:auto;padding:8px 8px 4px;
+  position:relative;flex:1 1 0;display:grid;grid-template:auto minmax(0,1fr) auto / repeat(3,minmax(0,1fr));min-height:200px;width:100%;max-width:560px;margin-inline:auto;padding:12px 8px 4px;container-type:size;
 }
-.seat {display:flex;flex-direction:column;align-items:center;align-self:center;gap:4px;min-width:0;text-align:center}
-.seat strong {font-size:15px;font-weight:600;line-height:1.25}
-:is(.seat,.solo-line,.solo-order) small {
+/* One colour for each side: the names, the cards and the tricks. */
+.solo-table {--foe:#a9d4ff}
+.solo-goal h1 {font-size:22px!important;font-weight:700;line-height:1.18}
+.solo-goal em {font-style:normal}
+.solo-goal .is-ally {color:var(--accent)}
+.solo-goal .is-foe {color:var(--foe)}
+.solo-goal .field-note:empty {display:none}
+.solo-race {display:flex;gap:16px;margin-top:12px}
+.solo-race li {min-width:0}
+.solo-race span {font-size:15.5px;font-weight:600}
+.solo-race b {font:800 24px/1 var(--display)}
+.solo-race i {display:flex;gap:4px;margin-top:5px}
+.solo-race u {flex:1;height:9px;border-radius:5px;background:#0004}
+.solo-race .is-on {background:currentColor}
+.seat {display:flex;flex-direction:column;align-items:center;align-self:center;gap:8px;min-width:0;--side:#fff}
+.seat.is-ally {--side:var(--accent)}
+.seat.is-foe {--side:var(--foe)}
+.seat strong {padding:3px 14px;border-radius:14px;background:var(--side);color:#123524;font-size:16px;font-weight:700;line-height:1.35}
+.seat strong.is-turn {outline:3px solid #fff;outline-offset:2px}
+.seat:not(.is-ally,.is-foe) strong.is-turn {outline-color:var(--accent)}
+.seat small {margin-top:-3px}
+.seat-card {position:relative}
+.seat:is(.is-ally,.is-foe) .card {box-shadow:0 0 0 4px var(--side)}
+.seat .is-new {animation:card-in 220ms ease-out}
+@keyframes card-in {from {opacity:0;scale:1.25}}
+.card-slot {display:block;width:var(--card-width);height:var(--card-height);border-radius:10px;background:#0002}
+.card-slot.is-turn {border:3px dashed var(--side)}
+.seat-lead {position:absolute;left:50%;bottom:-13px;translate:-50%;padding:1px 9px;border-radius:10px;background:#13211a;color:#fff;font-size:13.5px;font-weight:700;line-height:19px;white-space:nowrap}
+.seat0 {grid-area:3/2;flex-direction:column-reverse}
+.seat1 {grid-area:1/1/4/2}
+.seat2 {grid-area:1/2}
+.seat3 {grid-area:1/3/4/4}
+/* On a low table, the name of those above and below goes beside their card. */
+@container (max-height:285px) {
+  .seat:is(.seat0,.seat2) {flex-direction:row;margin-inline:-40px;justify-content:center}
+  .seat:is(.seat0,.seat2) strong {margin-left:calc(var(--card-width)*-1 - 20px)}
+}
+:is(.seat,.solo-order) small {
   display:block;min-height:22px;padding:2px 9px;border-radius:11px;font-size:13.5px;font-weight:600;line-height:18px;color:var(--on-field-soft);white-space:nowrap;
 }
-:is(.seat,.solo-line,.solo-order) small.is-set {background:#fff;color:#13211a}
-:is(.seat,.solo-line,.solo-order) small.is-good {background:var(--accent);color:var(--on-accent)}
-:is(.seat,.solo-line,.solo-order) small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
-.solo-face .avatar,.solo-line .avatar {position:relative;width:44px;height:44px}
-.solo-line .avatar {width:36px;height:36px;font-size:14px}
+:is(.seat,.solo-order) small.is-set {background:#fff;color:#13211a}
+:is(.seat,.solo-order) small.is-good {background:var(--accent);color:var(--on-accent)}
+.solo-order small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
+.solo-face .avatar {position:relative;width:44px;height:44px}
 .solo-face.is-turn .avatar {box-shadow:0 0 0 3px var(--field),0 0 0 6px var(--accent)}
-.solo-camp {display:block;margin-bottom:3px;font-size:13.5px;color:var(--on-field-soft)}
-.solo-camp.is-ally {color:var(--accent)}
 .avatar.letter {font:800 16px/1 var(--display)}
-.solo-face .avatar.is-ally {background:var(--accent);color:var(--on-accent)}
-.solo-face .avatar.is-foe {background:#fff;color:#13211a}
-/* Both sides, in the colours their players wear at the table. */
-.solo-sides {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
-.solo-sides li {padding:5px 8px 6px;border-radius:14px;background:#fff;color:#13211a;font-size:14px;line-height:1.25;text-align:center}
-.solo-sides .is-ally {background:var(--accent);color:var(--on-accent)}
-.solo-sides strong {display:block;font-weight:700}
-.solo-sides b {font:800 17px/1 var(--display)}
-.seat1 {grid-area:2/1}
-.seat2 {grid-area:1/1/2/4;flex-direction:row;justify-content:center;gap:10px;text-align:left}
-.seat3 {grid-area:2/3}
-.solo-trick {grid-area:2/2;position:relative}
+.solo-line .avatar.letter {width:36px;height:36px;font-size:14px}
 /* While the players speak there are no cards to show, so they line up in speaking order. */
-.solo-felt.is-talking {display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:128px;padding-inline:12px;container-type:size}
+.solo-felt.is-talking {display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:128px;padding-inline:12px}
 .solo-speaking {text-align:center;text-wrap:balance;font:700 21px/1.25 var(--display)}
 /* The sentence gives way when the table is too low for it. */
 @container (max-height:245px) {.solo-speaking:has(~ .solo-trump) {display:none}}
@@ -719,11 +740,8 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 .solo-order .is-turn > b {color:var(--accent)}
 .solo-order strong {margin-top:6px;font-size:15px;font-weight:600;line-height:1.2}
 .solo-order small {padding-inline:7px;white-space:normal}
-/* The dealer's sign, and the turn of each player within a trick. */
 .solo-face {position:relative;display:grid;flex:none}
 .solo-face em {position:absolute;left:50%;bottom:-9px;translate:-50%;padding:0 7px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:12.5px;font-weight:700;font-style:normal;line-height:17px}
-.seat .solo-face:has(em) {margin-bottom:7px}
-.solo-face i {position:absolute;left:-9px;top:-9px;display:grid;place-items:center;min-width:20px;height:20px;border-radius:50%;background:#13211a;color:#fff;font:800 13px/1 var(--display)}
 .solo-trump {
   position:absolute;z-index:1;top:8px;right:14px;display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:16px;background:#fff;color:#13211a;font-size:15px;font-weight:700;
 }
@@ -735,14 +753,6 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 .card b {position:absolute;left:7px;top:4px;font:800 24px/1 var(--display)}
 .card svg {position:absolute;left:6px;top:29px;width:17px;height:17px}
 .card svg + svg {left:auto;top:auto;right:6px;bottom:7px;width:32px;height:32px}
-.solo-trick .card {position:absolute;left:50%;top:50%}
-.solo-trick .is-new {animation:card-in 220ms ease-out}
-@keyframes card-in {from {opacity:0;scale:1.25}}
-.solo-trick .is-best {box-shadow:0 0 0 3px var(--accent),0 3px 10px #0006}
-.card.from0 {translate:-50% -8%}
-.card.from1 {translate:-104% -56%}
-.card.from2 {translate:-50% -96%}
-.card.from3 {translate:4% -56%}
 .solo-hand {flex:none;padding-bottom:max(14px,env(safe-area-inset-bottom))}
 .solo-table:has(> .pad) .solo-hand {padding-bottom:14px}
 .solo-line {display:flex;align-items:center;gap:10px;min-height:54px}
@@ -795,7 +805,7 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 }
 @media (max-height:700px) {
   .solo-felt {min-height:170px}
-  .solo-table:has(> .pad, .solo-sides) .solo-scores {display:none}
+  .solo-table:has(> .pad) .solo-scores {display:none}
   .solo-felt.is-talking {gap:6px;min-height:124px;padding:0 4px}
   .solo-order li {gap:2px;padding-block:1px}
   .solo-order b {font-size:14px;line-height:15px}
@@ -804,7 +814,8 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
   .solo-order .is-turn .avatar {box-shadow:0 0 0 2px var(--field),0 0 0 4px var(--accent)}
   .solo-order small {padding-inline:5px;font-size:13px}
   .solo-order li + li::before {top:36px}
-  .solo-trick .card {scale:.86}
+  .solo-felt:not(.is-talking) {--card-width:54px;--card-height:77px;padding-top:8px}
+  .seat .card svg + svg {width:26px;height:26px}
   .hand-row + .hand-row {margin-top:-46px}
   .solo-table .contracts button,.solo-suits button {min-height:42px;height:42px}
   .solo-grid button {height:38px}
