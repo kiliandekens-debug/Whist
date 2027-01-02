@@ -78,8 +78,10 @@ offer("wakeLock", {
 });
 
 // The clock is white on a dark theme and on the colour of a game, black on a white page.
+// Before version 140, Android's web view stays below the clock, on the plain colour of the theme.
+const behindClock = platform !== "android" || Number(navigator.userAgent.match(/Chrome\/(\d+)/)?.[1]) >= 140;
 const matchClock = () => {
-  const light = root.dataset.theme === "dark" || document.body.hasAttribute("data-painted");
+  const light = root.dataset.theme === "dark" || behindClock && document.body.hasAttribute("data-painted");
   void SystemBars.setStyle({style:light ? SystemBarsStyle.Dark : SystemBarsStyle.Light}).catch(() => {});
 };
 new MutationObserver(matchClock).observe(root, {attributes:true, attributeFilter:["data-theme"]});
