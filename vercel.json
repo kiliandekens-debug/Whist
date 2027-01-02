@@ -14,7 +14,7 @@
     "headers": [
       {"key":"Content-Security-Policy","value":"default-src 'self'; script-src 'self' 'sha256-mi578l1rELadZV9iOllQch75B9U8g6blqKNmkm0hccs=' https://appleid.cdn-apple.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; connect-src 'self' https://olbmhtnghonyfobiacyb.supabase.co https://accounts.google.com/gsi/ https://appleid.apple.com; frame-src https://accounts.google.com/gsi/ https://appleid.apple.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"},
       {"key":"X-Content-Type-Options","value":"nosniff"},
-      {"key":"Referrer-Policy","value":"no-referrer"},
+      {"key":"Referrer-Policy","value":"strict-origin"},
       {"key":"Cache-Control","value":"no-store"}
     ]
   }]

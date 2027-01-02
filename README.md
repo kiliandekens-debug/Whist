@@ -6,7 +6,7 @@
 Les clés serveur et les identifiants de connexion restent hors du dépôt.
 
 Sans compte, le carnet reste sur l’appareil. `vercel/auth.mjs` ajoute le compte
-(mot de passe, ou lien e-mail avec PKCE) et `vercel/notebooks.mjs` les carnets
+(Apple, Google, ou adresse e-mail) et `vercel/notebooks.mjs` les carnets
 partagés. Ajouter l’URL Vercel exacte et le domaine final aux Redirect URLs de
 Supabase Auth. Le service d’e-mails par défaut de Supabase n’écrit qu’aux membres
 de l’équipe : pour des comptes ouverts à tous, il faut configurer un expéditeur SMTP.
@@ -19,13 +19,19 @@ personne est membre du carnet demandé. Mettre en place le SQL et la fonction av
 Le proxy Vercel transmet uniquement le jeton Supabase et le contexte de
 déploiement. Les aperçus utilisent un espace de sauvegarde distinct.
 
+`vercel/providers.mjs` ajoute « Continuer avec Apple » et « Continuer avec Google » dès que
+ces fournisseurs sont activés dans Supabase. Aucune clé ni aucun secret n’est nécessaire.
+- Apple : « Client IDs » `be.kadeon.whist.web,be.kadeon.whist`. Le premier est le Services ID
+  du site, avec le domaine `whist.kadeon.be` et l’adresse de retour `https://whist.kadeon.be`.
+- Google : un client « Web » (origine `https://whist.kadeon.be`) et un client « iOS »
+  (`be.kadeon.whist`), à écrire dans `vercel/google.json` et dans Supabase, le client Web en premier.
+
 `supabase/whist-backups.sql`, à exécuter ensuite, garde les versions récentes de chaque
 carnet. Un déclencheur les crée à chaque changement important ; seule la personne qui gère
 le carnet peut y revenir, par `whist_backups` et `whist_restore_backup`.
 
 La `Content-Security-Policy` de `vercel.json` contient l’empreinte du script écrit dans
 `index.html` : si ce script change, un test donne l’erreur et l’empreinte est à refaire.
-
 
 ## Synchronisation et hors connexion
 
