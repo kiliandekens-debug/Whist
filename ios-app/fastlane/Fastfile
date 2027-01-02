@@ -1,18 +1,16 @@
 default_platform(:ios)
 
 platform :ios do
-  desc "Fills in the App Store page; with submit:true, also sends the version to Apple's review"
-  lane :store do |options|
+  # The notes for review (review_notes.txt) and the demo account are entered by hand on App Store Connect:
+  # sending only the notes from here would switch the demo account off.
+  desc "Fills in the App Store page"
+  lane :store do
     key = app_store_connect_api_key(
       key_id: ENV.fetch("KEY_ID"),
       issuer_id: ENV.fetch("ISSUER_ID"),
       key_filepath: ENV.fetch("KEY_FILE")
     )
-    submit = options[:submit].to_s == "true"
-    # Apple refuses the notes until the contact and the demo account are filled in on App Store Connect.
-    review = submit ? {app_review_information: {notes: File.read("review_notes.txt")}} : {}
     upload_to_app_store(
-      **review,
       api_key: key,
       app_identifier: "be.kadeon.whist",
       app_version: ENV.fetch("APP_VERSION"),
@@ -22,7 +20,7 @@ platform :ios do
       overwrite_screenshots: true,
       app_rating_config_path: "./fastlane/age_rating.json",
       price_tier: 0,
-      submit_for_review: submit,
+      submit_for_review: false,
       # Once Apple accepts it, the version waits until someone releases it.
       automatic_release: false,
       # An API key cannot read in-app purchases, and there are none.

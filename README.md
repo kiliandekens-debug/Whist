@@ -99,8 +99,9 @@ et images. `node ios-app/fastlane/screenshots.mjs` redessine les images à parti
 vrais écrans, avec des joueurs inventés (Playwright nécessaire).
 
 Après l’envoi sur TestFlight, l’action « Envoyer sur l’App Store » remplit la fiche
-de la version de `package.json`. Avec la case cochée, elle l’envoie aussi à la
-validation d’Apple. La version acceptée attend ensuite une mise en vente manuelle.
+de la version de `package.json`, vérifie la clé et l’état de la version, ou l’envoie à
+la validation d’Apple. L’envoi demande un brouillon, préparé dans App Store Connect avec
+« Add for Review » et les notes de `review_notes.txt`. La version acceptée attend ensuite une mise en vente manuelle.
 Les coordonnées de contact et le compte de démonstration pour Apple, les réponses
 « App Privacy » et le statut de commerçant se remplissent dans App Store Connect.
 L’adresse de contact publique est dans `confidentialite.html`.

@@ -16,7 +16,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     env:
-      KEY_ID: XGTY6AM4KC
+      KEY_ID: GSL49684QM
       ISSUER_ID: 8fdd5aab-f7a0-474e-96bf-8a91947836b8
     steps:
       - uses: actions/checkout@v4
