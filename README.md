@@ -115,6 +115,7 @@ comptes de `whist_moderator` voient les signalements dans « Réglages ».
 La fiche est dans `ios-app/fastlane/` : textes (`metadata/`), classification par âge
 et images. `node ios-app/fastlane/screenshots.mjs` redessine les images à partir des
 vrais écrans, avec des joueurs inventés (Playwright nécessaire).
+Avec `--android`, il dessine celles de Google Play dans `ios-app/play-store/`, à côté de `fiche.md`.
 
 Après l’envoi sur TestFlight, l’action « Envoyer sur l’App Store » remplit la fiche
 de la version de `package.json`. Avec la case cochée, elle l’envoie aussi à la
