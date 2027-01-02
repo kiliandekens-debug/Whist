@@ -686,10 +686,19 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 :is(.seat,.solo-line,.solo-order) small.is-good {background:var(--accent);color:var(--on-accent)}
 :is(.seat,.solo-line,.solo-order) small svg {width:13px;height:13px;margin-left:4px;vertical-align:-1.5px}
 .solo-face .avatar,.solo-line .avatar {position:relative;width:44px;height:44px}
-.solo-line .avatar {width:36px;height:36px}
+.solo-line .avatar {width:36px;height:36px;font-size:14px}
 .solo-face.is-turn .avatar {box-shadow:0 0 0 3px var(--field),0 0 0 6px var(--accent)}
 .solo-camp {display:block;margin-bottom:3px;font-size:13.5px;color:var(--on-field-soft)}
 .solo-camp.is-ally {color:var(--accent)}
+.avatar.letter {font:800 16px/1 var(--display)}
+.solo-face .avatar.is-ally {background:var(--accent);color:var(--on-accent)}
+.solo-face .avatar.is-foe {background:#fff;color:#13211a}
+/* Both sides, in the colours their players wear at the table. */
+.solo-sides {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+.solo-sides li {padding:5px 8px 6px;border-radius:14px;background:#fff;color:#13211a;font-size:14px;line-height:1.25;text-align:center}
+.solo-sides .is-ally {background:var(--accent);color:var(--on-accent)}
+.solo-sides strong {display:block;font-weight:700}
+.solo-sides b {font:800 17px/1 var(--display)}
 .seat1 {grid-area:2/1}
 .seat2 {grid-area:1/1/2/4;flex-direction:row;justify-content:center;gap:10px;text-align:left}
 .seat3 {grid-area:2/3}
@@ -714,7 +723,7 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 .solo-face {position:relative;display:grid;flex:none}
 .solo-face em {position:absolute;left:50%;bottom:-9px;translate:-50%;padding:0 7px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:12.5px;font-weight:700;font-style:normal;line-height:17px}
 .seat .solo-face:has(em) {margin-bottom:7px}
-.solo-face i {position:absolute;left:-7px;top:-5px;display:grid;place-items:center;min-width:20px;height:20px;border-radius:50%;background:#fff;color:#13211a;font:800 13px/1 var(--display)}
+.solo-face i {position:absolute;left:-9px;top:-9px;display:grid;place-items:center;min-width:20px;height:20px;border-radius:50%;background:#13211a;color:#fff;font:800 13px/1 var(--display)}
 .solo-trump {
   position:absolute;z-index:1;top:8px;right:14px;display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 12px;border-radius:16px;background:#fff;color:#13211a;font-size:15px;font-weight:700;
 }
@@ -786,7 +795,7 @@ dialog[open] {animation:dialog-in 220ms cubic-bezier(.2,.8,.2,1)}
 }
 @media (max-height:700px) {
   .solo-felt {min-height:170px}
-  .solo-table:has(> .pad) .solo-scores {display:none}
+  .solo-table:has(> .pad, .solo-sides) .solo-scores {display:none}
   .solo-felt.is-talking {gap:6px;min-height:124px;padding:0 4px}
   .solo-order li {gap:2px;padding-block:1px}
   .solo-order b {font-size:14px;line-height:15px}
