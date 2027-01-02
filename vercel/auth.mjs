@@ -365,8 +365,17 @@ function closeNotebook() {
 const busy = () => !!window.whistAuth?.hasUnsaved?.() && !confirm("Des modifications ne sont pas encore sauvegardées en ligne. Elles partiront quand tu rouvriras ce carnet. Changer quand même ?");
 let currentUser = null;
 const screens = notebookScreens({client, site, preview:config.preview, signedIn:() => !!loadedUser, member:() => memberName,
-  notebook:() => window.whistAuth?.notebook, select, update, unsaved:() => !!window.whistAuth?.hasUnsaved?.(), refresh:() => window.whistAuth?.refresh?.(), leftNotebook:closeNotebook, busy, guest:openGuest});
+  notebook:() => window.whistAuth?.notebook, select, update, unsaved:() => !!window.whistAuth?.hasUnsaved?.(), refresh:() => window.whistAuth?.refresh?.(), leftNotebook:closeNotebook, busy, guest:openGuest, reported:setReports});
 const openNotebooks = () => screens.open();
+// What the person who runs the application still has to read. Nobody else ever receives a report.
+function setReports(count) {
+  if (!window.whistAuth || (window.whistAuth.reports ?? 0) === count) return;
+  window.whistAuth.reports = count;
+  window.whistAuth.refresh?.();
+}
+async function checkReports() {
+  try { setReports((await call(client, "whist_reports")).length); } catch {}
+}
 
 // Without an account, the notebook stays on this device. This says what an account adds.
 function openGuest() {
@@ -418,6 +427,7 @@ async function launch(userId, notebook, initial) {
     setTimeout(() => {document.querySelector("#toast").textContent = "";}, 6000);
   }
   if (recovering) choosePassword();
+  void checkReports();
 }
 
 function accountButtons(list) {
@@ -438,7 +448,7 @@ function accountButtons(list) {
 // Connects the account to a notebook that is on screen: real session functions and account buttons.
 function adopt(userId) {
   loadedUser = currentUser = userId;
-  Object.assign(window.whistAuth, {getAccessToken, sessionLost, accessLost});
+  Object.assign(window.whistAuth, {getAccessToken, sessionLost, accessLost, openReports:screens.openReports});
   navigation.hidden = false;
   accountButtons([
     // A preview has its own games, which the follow link does not reach, and never deletes an account.
@@ -641,6 +651,7 @@ async function verifySession(userId) {
   const current = notebooks.find(item => item.id === open?.id);
   if (!open || leaving) return;
   if (!current) return accessLost();
+  void checkReports();
   if (JSON.stringify(current) === JSON.stringify(open)) return;
   update(current);
   window.whistAuth.refresh?.();

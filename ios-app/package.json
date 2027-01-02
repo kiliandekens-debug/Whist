@@ -1,12 +1,13 @@
 {
-  "name": "carnet-whist-ios",
+  "name": "carnet-whist-app",
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare-app": "node build.mjs && cap sync ios"
+    "prepare-app": "node build.mjs && cap sync"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
     "@capacitor/filesystem": "^9.0.0",
     "@capacitor/ios": "^9.2.1",

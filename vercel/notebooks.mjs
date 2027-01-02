@@ -4,6 +4,7 @@ import qrcode from "qrcode-generator";
 export const invitationPath = /^\/rejoindre\/([A-Za-z0-9]{8})\/?$/;
 const escape = value => String(value).replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const plural = count => count > 1 ? "s" : "";
+const down = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>';
 const arrow = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 6 6 6-6 6"/></svg>';
 const offline = "Connexion impossible pour l’instant. Vérifie le réseau et réessaie.";
 const problems = {
@@ -15,6 +16,7 @@ const problems = {
   backup:"Cette version n’est plus gardée. Choisis-en une autre.",
   unsaved:"Des modifications ne sont pas encore sauvegardées en ligne. Attends un instant, puis réessaie.",
   session:"Ta session a expiré. Recharge la page pour te reconnecter.",
+  too_many_reports:"Tu as déjà envoyé dix signalements aujourd’hui. Écris à contact@kadeon.be pour la suite.",
 };
 export const explain = error => problems[error?.message] ?? offline;
 
@@ -71,10 +73,12 @@ const bringField = () => {
   const count = localGames();
   return count ? `<label class="check-line"><input type="checkbox" name="bring" checked> <span>Y mettre ${count > 1 ? "les " + count + " parties déjà notées" : "la partie déjà notée"} sur cet appareil</span></label>` : "";
 };
-export const createForm = member => `<form>${notebookField("")}${memberField(member)}${bringField()}<button class="btn primary" type="submit">Créer le carnet</button></form>`;
-export const joinForm = (member, code = "") => `<form>${code ? "" : field("code", "Code d’invitation", "", 'maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false"')}${memberField(member)}<button class="btn primary" type="submit">Rejoindre le carnet</button></form>`;
+// Agreed to before someone can write anything that others will read.
+const termsField = () => `<label class="check-line"><input type="checkbox" name="terms" required> <span>J’accepte les <a href="${window.whistNative?.origin ?? ""}/conditions" target="_blank" rel="noopener">conditions d’utilisation</a></span></label>`;
+export const createForm = member => `<form>${notebookField("")}${memberField(member)}${bringField()}${termsField()}<button class="btn primary" type="submit">Créer le carnet</button></form>`;
+export const joinForm = (member, code = "") => `<form>${code ? "" : field("code", "Code d’invitation", "", 'maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false"')}${memberField(member)}${termsField()}<button class="btn primary" type="submit">Rejoindre le carnet</button></form>`;
 
-// `account` carries: client, site, preview, member(), notebook(), select(item, {bring}), leftNotebook(), busy()
+// `account` carries: client, site, preview, member(), notebook(), select(item, {bring}), leftNotebook(), busy(), reported(count)
 export function notebookScreens(account) {
   const {client, site} = account;
   const rpc = (name, values) => call(client, name, values);
@@ -157,6 +161,42 @@ export function notebookScreens(account) {
     });
   }
 
+  const reasons = {content:"Contenu déplacé", name:"Nom ou pseudo déplacé", behaviour:"Comportement d’un membre", other:"Autre chose"};
+  const select = (name, label, options) => `<label class="select-field"><span>${label}</span><select name="${name}">${options.map(([value, text]) => `<option value="${escape(value)}">${escape(text)}</option>`).join("")}</select>${down}</label>`;
+  function openReport(notebook, members) {
+    const others = members.filter(person => !person.me).map(person => [person.id, person.name ?? "Membre sans prénom"]);
+    panel("Signaler", `<p class="body-copy">Ton signalement part chez Kadeon, qui gère l’application. Les membres du carnet ne le voient pas.</p>
+      <form>${select("person", "Qui ou quoi ?", [["", "Le carnet et ses parties"], ...others])}${select("reason", "Pourquoi ?", Object.entries(reasons))}
+        <label>Ce qui se passe<textarea name="details" rows="4" maxlength="1000" required placeholder="Par exemple, le nom du joueur ou la date de la partie"></textarea></label>
+        <button class="btn primary" type="submit">Envoyer le signalement</button></form>
+      <button class="btn secondary" type="button" data-do="back">Annuler</button>`, {
+      async submit(form) {
+        const details = typed(form, "details");
+        if (!details) return;
+        await rpc("whist_report", {notebook:notebook.id, person:form.elements.person.value || null, reason:form.elements.reason.value, details});
+        panel("Signalement envoyé", `<p class="body-copy">Merci. Nous le lisons dès que possible et nous retirons ce qui ne respecte pas les conditions d’utilisation.</p>
+          <p class="hint">${notebook.owner ? "Tu gères ce carnet : tu peux aussi retirer ou bloquer un membre toi-même." : "Tu peux aussi quitter ce carnet, ou demander à la personne qui le gère de retirer un membre."}</p>
+          <button class="btn primary" type="button" data-do="back">Retour au carnet</button>`, {back:() => open()});
+      },
+      back:() => open(),
+    });
+  }
+
+  // For the person who runs the application: what members reported, in every notebook.
+  async function openReports() {
+    const list = await rpc("whist_reports");
+    account.reported(list.length);
+    panel("Signalements", list.length ? `<ul class="rows" role="list">${list.map(item => `<li><span class="row-main"><strong>${reasons[item.reason] ?? reasons.other}</strong>
+      <small>${escape(item.about_person ? item.person ?? "Ancien membre" : "Le carnet")} · « ${escape(item.notebook)} » · ${moment(item.at)}</small>
+      <span>${escape(item.details)}</span><small>De ${escape(item.reporter ?? "quelqu’un qui a quitté le carnet")}</small></span><button type="button" class="pill" data-do="done" data-value="${Number(item.id)}">Traité</button></li>`).join("")}</ul>`
+      : '<p class="body-copy">Rien à lire pour l’instant.</p>', {
+      async done(button) {
+        await rpc("whist_close_report", {report:Number(button.dataset.value)});
+        await openReports();
+      },
+    });
+  }
+
   const moment = value => {
     const text = new Intl.DateTimeFormat("fr-BE", {weekday:"long", day:"numeric", month:"long", hour:"2-digit", minute:"2-digit"}).format(new Date(value));
     return text[0].toUpperCase() + text.slice(1);
@@ -210,7 +250,7 @@ export function notebookScreens(account) {
     const others = all.filter(item => item.id !== id);
     // A preview shares its accounts and notebooks with the real site: nothing there may remove anything.
     const manage = account.preview ? "" : `<div class="pills">${notebook.owner ? '<button type="button" class="pill" data-do="rename">Renommer</button><button type="button" class="pill" data-do="backups">Revenir en arrière</button>' : ""}
-      ${members.length > 1 ? '<button type="button" class="pill danger" data-do="leave">Quitter ce carnet</button>' : ""}
+      ${members.length > 1 ? '<button type="button" class="pill" data-do="report">Signaler</button><button type="button" class="pill danger" data-do="leave">Quitter ce carnet</button>' : ""}
       ${notebook.owner ? '<button type="button" class="pill danger" data-do="delete">Supprimer ce carnet</button>' : ""}</div>`;
     panel(escape(notebook.name), `<button class="btn primary" type="button" data-do="invite">Inviter des joueurs</button>
       <h3>${members.length} membre${plural(members.length)}</h3>
@@ -222,6 +262,7 @@ export function notebookScreens(account) {
       invite:() => openInvite(notebook),
       rename:() => openRename(notebook),
       backups:() => openBackups(notebook),
+      report:() => openReport(notebook, members),
       remove:button => openRemove(notebook, members.find(person => person.id === button.dataset.value)),
       leave:() => confirmPanel("Quitter le carnet ?", `Tu n’auras plus accès à « ${escape(notebook.name)} ». Les autres gardent toutes les parties${notebook.owner ? ", et le membre le plus ancien gérera le carnet" : ""}.`, "Quitter", async () => {
         await rpc("whist_leave", {notebook:id});
@@ -237,5 +278,5 @@ export function notebookScreens(account) {
     });
   }
 
-  return {open, create, join};
+  return {open, create, join, openReports};
 }

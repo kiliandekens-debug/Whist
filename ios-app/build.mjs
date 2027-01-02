@@ -1,4 +1,4 @@
-// Builds the same pages as the site, then adds what the iPhone app needs. Output: www/.
+// Builds the same pages as the site, then adds what the iPhone and Android apps need. Output: www/.
 import {execFileSync} from "node:child_process";
 import {cp, readdir, readFile, rename, rm, writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";

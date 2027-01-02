@@ -488,8 +488,10 @@ function settingsPage() {
       ${row("rules", "/bareme", "Barème du whist", "Les points de chaque contrat")}
       ${row("groups", "/groupes", "Groupes de joueurs", data.groups.length ? data.groups.length + " groupe" + plural(data.groups.length) + " enregistré" + plural(data.groups.length) : "Retrouver ses tables habituelles")}
       ${row("help", "/regles", "Comment jouer", "L’essentiel du Whist et du Rikiki")}
+      ${window.whistAuth?.reports ? row("reports", "/reglages", "Signalements à lire", window.whistAuth.reports + " en attente") : ""}
       ${link("#aide", "Signaler un problème", "Une panne ou un contenu déplacé")}
-      ${link("", "Confidentialité", "Ce que deviennent tes données")}</div>
+      ${link("", "Confidentialité", "Ce que deviennent tes données")}
+      ${window.whistAuth?.openNotebooks ? `<a class="row-link" href="${native?.origin ?? ""}/conditions" target="_blank" rel="noopener"><span class="row-main"><strong>Conditions d’utilisation</strong><small>Les règles des carnets partagés</small></span>${icon("next")}</a>` : ""}</div>
   </div></section>`;
 }
 // Validated together as a categorical palette on the app surface; names are always shown beside them.
@@ -1046,9 +1048,9 @@ async function saveRankingImage() {
     await shareFonts();
     const file = await rankingImage();
     if (!file) throw Error("empty picture");
-    // On iPhone and iPad only the share sheet can put a picture in Photos; it also offers to send it.
-    const apple = native || "standalone" in navigator && window.matchMedia("(pointer: coarse)").matches;
-    if (apple && navigator.canShare?.({files:[file]})) await navigator.share({files:[file]});
+    // On iPhone and iPad, and in the apps, only the share sheet can keep a picture; it also offers to send it.
+    const sheet = native || "standalone" in navigator && window.matchMedia("(pointer: coarse)").matches;
+    if (sheet && navigator.canShare?.({files:[file]})) await navigator.share({files:[file]});
     else {
       downloadFile(file);
       tell("Image téléchargée.");
@@ -1498,7 +1500,7 @@ const undo = (restore, next) => ({label:"Annuler", run() {
   go(next);
 }});
 let pendingImport = null;
-// Set by the iPhone app, which has a share sheet but no downloads.
+// Set by the iPhone and Android apps, which have a share sheet but no downloads.
 const native = window.whistNative;
 function downloadFile(file) {
   const url = URL.createObjectURL(file);
@@ -1618,6 +1620,7 @@ const actions = {
   "chair-leave"() { takeChair(); },
   "chair-player"(id) { takeChair(data.roster.find(player => player.id === id).nickname); },
   notebooks() { void window.whistAuth?.openNotebooks?.(); },
+  reports() { void window.whistAuth?.openReports?.().catch(() => tell("Connexion impossible pour l’instant.")); },
   "follow-link"() { followButton()?.click(); },
   rules() { if (dialog.open) dialog.close(); if (page !== "rules") fromRules = page; go("rules"); },
   help() { if (dialog.open) dialog.close(); if (page !== "help") fromHelp = page; go("help"); },

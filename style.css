@@ -65,7 +65,7 @@ svg {width:22px;height:22px;flex:none}
   }
 }
 
-/* The iPhone app runs from edge to edge: the colour of a screen goes up behind the clock and the
+/* The iPhone and Android apps run from edge to edge: the colour of a screen goes up behind the clock and the
    Dynamic Island, and only the content starts below them. */
 :root[data-native] #app:has(> .screen) {padding-top:0}
 :root[data-native] :is(.screen,.screen > .field:first-child) {padding-top:env(safe-area-inset-top)}
@@ -178,11 +178,12 @@ legend small {float:right}
 .choice > span b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .choice > input:checked + span {background:var(--field);color:var(--on-field)}
 .choices + .hint {margin-top:8px}
-input:not([type="checkbox"],[type="radio"]) {
+input:not([type="checkbox"],[type="radio"]),textarea {
   width:100%;min-width:0;min-height:48px;padding:8px 14px;border:0;border-radius:14px;background:var(--soft);color:var(--ink);font-size:17px;font-weight:600;
 }
-input::placeholder {color:var(--muted);font-weight:500;opacity:1}
-.dialog-main label:not(.btn,.switch-row label) {display:grid;gap:8px;font-weight:600}
+textarea {resize:vertical;font-family:inherit;line-height:1.4}
+:is(input,textarea)::placeholder {color:var(--muted);font-weight:500;opacity:1}
+.dialog-main label:not(.btn,.check-line,.select-field,.switch-row label) {display:grid;gap:8px;font-weight:600}
 select {appearance:none;-webkit-appearance:none;border:0;background:none;cursor:pointer}
 option {background:var(--bg);color:var(--ink)}
 .select-pill,.select-field {position:relative;display:inline-flex;align-items:center;align-self:flex-start;max-width:100%;border-radius:22px;background:var(--soft)}
