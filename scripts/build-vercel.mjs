@@ -22,7 +22,7 @@ await cp(new URL("../fonts/", import.meta.url), new URL("fonts/", output), {recu
 let html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 if (accounts) html = html.replace('src="/app.mjs"', 'src="/boot.mjs"');
 const commit = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7);
-html = await stamp(html, process.env.VERCEL_ENV !== "production" && commit ? (beta ? "bêta " : "aperçu ") + commit : "");
+html = await stamp(html, beta ? "bêta " + (commit ?? "") : process.env.VERCEL_ENV !== "production" && commit ? "aperçu " + commit : "");
 if (beta) {
   html = asBeta(html);
   const manifest = await readFile(new URL("../manifest.webmanifest", import.meta.url), "utf8");

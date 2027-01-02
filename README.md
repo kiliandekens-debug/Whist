@@ -35,7 +35,8 @@ La `Content-Security-Policy` de `vercel.json` contient l’empreinte du script �
 
 ## Version bêta
 
-Un second projet Vercel, `carnet-whist-beta`, construit la branche `beta` avec `WHIST_BETA=1`.
+Un second projet Vercel, `carnet-whist-beta`, construit la branche `beta` avec `WHIST_BETA=1`,
+à l’adresse https://whist-rikiki-beta.vercel.app.
 `scripts/beta.mjs` lui donne un nom, une icône (`beta/`) et un repère « Bêta ». Sans
 `SUPABASE_URL`, elle garde tout sur l’appareil, sans comptes. Avec une base, il faut la sienne :
 le build refuse celle du vrai site. Ajouter alors son adresse à `connect-src` dans `vercel.json`.
