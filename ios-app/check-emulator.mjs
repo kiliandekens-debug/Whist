@@ -15,7 +15,8 @@ async function until(what, ready, seconds = 60) {
     try { const value = await ready(); if (value) return value; } catch {}
   }
   picture("echec");
-  console.log(adb("logcat", "-d", "-t", "400").toString());
+  console.log(shell("dumpsys", "window").split("\n").filter(line => /mCurrentFocus|mFocusedApp/.test(line)).join("\n"));
+  console.log(adb("logcat", "-d", "-t", "250").toString());
   throw Error("Never happened: " + what);
 }
 const inFront = () => shell("dumpsys", "activity", "activities").split("\n").some(line => /ResumedActivity/.test(line) && line.includes(id));
@@ -82,8 +83,11 @@ await until("the app again", inFront);
 assert.equal(await until("the refusal", () => run("answer")), "Another answer");
 await run(apple);
 await until("the browser", () => !inFront());
+// The browser may open a second screen of its own.
+await pause(3000);
 launch();
 assert.equal(await until("the change of mind", () => run("answer")), "canceled");
+await until("the app again", inFront);
 
 // The back gesture: a dialog, then the previous page, then out of the app, which stays as it was.
 await run("document.querySelector('[data-action=settings]').click()");

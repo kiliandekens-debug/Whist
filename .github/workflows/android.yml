@@ -49,6 +49,14 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: ios-app
           script: node check-emulator.mjs
+      - name: Small copies in the log, readable where the pictures cannot be downloaded
+        if: always()
+        working-directory: ios-app
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          for shot in build/shots-android/*.png; do
+            echo "PICTURE $(basename "$shot" .png) $(convert "$shot" -resize 420x -quality 55 jpg:- | base64 -w0)"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
