@@ -56,9 +56,10 @@ adb("install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk");
 launch();
 await connect();
 await page("home");
-await pause(1500);
+await pause(5000);
 picture("1-accueil");
 console.log("WebView", await run("navigator.userAgent"), "| haut", await run("getComputedStyle(document.querySelector('.status-bar-fill')).height"));
+assert.equal(await run("matchMedia('(prefers-color-scheme: dark)').matches"), false);
 assert.equal(await run("document.documentElement.dataset.native + window.whistNative.platform"), "androidandroid");
 
 // What the app adds to the pages.
@@ -92,7 +93,7 @@ await until("the app again", inFront);
 // The back gesture: a dialog, then the previous page, then out of the app, which stays as it was.
 await run("document.querySelector('[data-action=settings]').click()");
 await page("settings");
-await pause(600);
+await pause(3000);
 picture("3-reglages");
 await run("document.querySelector('#backup-button').click()");
 await until("the dialog", () => run("!!document.querySelector('dialog[open]')"));
