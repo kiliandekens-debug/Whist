@@ -1,13 +1,17 @@
 name: Envoyer sur l'App Store
 
 # Started by hand, after the same version went through "Envoyer sur TestFlight".
+# Sending to review needs a draft submission, prepared with "Add for Review" on App Store Connect.
 on:
   workflow_dispatch:
     inputs:
-      submit:
-        description: "Envoyer aussi la version à la validation d'Apple"
-        type: boolean
-        default: false
+      task:
+        description: "Que faire"
+        type: choice
+        options:
+          - Remplir la fiche
+          - Vérifier la clé et l'état
+          - Envoyer à la validation
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      KEY_ID: XGTY6AM4KC
+      KEY_ID: GSL49684QM
       ISSUER_ID: 8fdd5aab-f7a0-474e-96bf-8a91947836b8
       FASTLANE_SKIP_UPDATE_CHECK: "1"
       FASTLANE_OPT_OUT_USAGE: "1"
@@ -29,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: "3.3"
           bundler-cache: true
@@ -43,10 +47,15 @@ jobs:
         working-directory: ios-app
         env:
           PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
-          SUBMIT: ${{ inputs.submit }}
+          TASK: ${{ inputs.task }}
         run: |
           export KEY_FILE="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$KEY_FILE"' EXIT
           node apple-key.mjs "$KEY_FILE"
+          if [ "$TASK" != "Remplir la fiche" ]; then
+            node apple-capability.mjs "$KEY_FILE"
+            node apple-review.mjs "$KEY_FILE" "$TASK"
+            exit
+          fi
           export APP_VERSION="$(node -p 'require("../package.json").version')"
-          bundle exec fastlane ios store submit:"$SUBMIT"
+          bundle exec fastlane ios store

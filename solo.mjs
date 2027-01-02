@@ -26,6 +26,7 @@ const planNames = {rikiki:{short:"1 à 7 cartes", long:"1 à 8 et retour"}, whis
 const cardName = card => rankNames[rankOf(card)] + " de " + suitNames[suitOf(card)];
 // Shorter than in the barème, to fit on a key.
 const shortNames = {solo8small:"Solo 8", largetrou:"Grande misère", smallslam:"Petit chelem", slam:"Chelem"};
+const familyOf = id => id.startsWith("solo") ? "solo" : byId[id].mode === "misery" || id === "piccolo" ? "misery" : "abundance";
 const contractName = id => shortNames[id] ?? byId[id].label;
 const sum = values => values.reduce((total, value) => total + value, 0);
 const today = () => {
@@ -82,8 +83,8 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   let game = null;
   let random = null;
   let tip = null;
-  let suit = null;
-  let more = false;
+  // The announcements laid open on the pad: "abundance", "misery", or none.
+  let menu = null;
   // The costliest card the person played in this deal.
   let mistake = null;
   // The trick that has just ended stays on the table for a moment.
@@ -136,8 +137,8 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     }
     game = deal(kind, match.plan[at], (match.dealer + at) % 4, match.seed + at * 977, match.rules, match.doubled === true);
     random = randomFrom(match.seed + at);
-    tip = suit = mistake = shown = latest = null;
-    more = told = false;
+    tip = menu = mistake = shown = latest = null;
+    told = false;
     pause = first;
     screen = "table";
     void proceed();
@@ -148,8 +149,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     kind = match.kind;
     ({game, mistake, pause, told} = match.table);
     random = randomFrom(match.seed + match.rounds.length + 31 * game.history.length + game.log.length);
-    tip = suit = shown = latest = null;
-    more = false;
+    tip = menu = shown = latest = null;
     screen = "table";
     void proceed();
   }
@@ -235,16 +235,15 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     } else {
       // Judged the way the others judge their own hands.
       const best = adviseBid(view, choices(game), 120, steady(), state.match.level);
-      if (best.suit != null && ["propose", "alone", "hold"].includes(best.type)) suit = best.suit;
       tip = {choice:best, text:best.type === "pass" ? "Passe : aucun contrat ne vaut le risque." : `${bidName(best)}. ${best.appeal > 4 ? "Ta main s’y prête bien." : "C’est jouable, sans garantie."}`};
-      if (best.type === "alone" && !basic.includes(best.id)) more = true;
+      menu = best.type === "alone" && familyOf(best.id) !== "solo" ? familyOf(best.id) : null;
     }
     draw();
   }
 
   // ---- Words
   const bidName = bid => bid.type === "pass" ? "Passe" : bid.type === "propose" ? "Propose " + suitNames[bid.suit] : bid.type === "hold" ? "Maintiens " + suitNames[bid.suit]
-    : bid.type === "accept" ? `Emballe avec ${names[bid.with]} à ${suitNames[bid.suit]}${bid.id === "duo8" ? "" : ", " + contractName(bid.id)}`
+    : bid.type === "accept" ? `Emballe ${names[bid.with]} à ${suitNames[bid.suit]}${bid.id === "duo8" ? "" : ", " + contractName(bid.id)}`
     : bid.type === "raise" ? `Monte à ${contractName(bid.id)}` : bid.type === "join" ? `${contractName(bid.id)} avec ${names[bid.with]}`
     : contractName(bid.id) + (bid.suit == null ? "" : " à " + suitNames[bid.suit]);
   const signOf = value => value == null ? "" : `<span class="${isRed(value) ? "red-card" : ""}"><span class="sr-only"> ${suitNames[value]}</span>${shape(suitShapes[value])}</span>`;
@@ -328,8 +327,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   const keyButton = (action, value, label, {on = false, off = false, span = 2, hint = false, name = ""} = {}) =>
     `<button type="button" style="--span:${span}" data-action="${action}" data-value="${value}"${name ? ` aria-label="${name}"` : ""}${on === null ? "" : ` aria-pressed="${on}"`} class="${hint ? "target" : ""}" ${off ? "disabled" : ""}>${label}</button>`;
   const suitKeys = (action, picked, allowed = suitOrder) => `<div class="keys solo-suits" style="--columns:4" role="group" aria-label="Couleur">${suitOrder.map(value => keyButton(action, value, `<span class="${isRed(value) && picked !== value ? "red-suit" : ""}">${shape(suitShapes[value])}</span>`, {on:picked === value, off:!allowed.includes(value), hint:tip?.suit === value, name:capital(suitNames[value])})).join("")}</div>`;
-  const ask = (name, note) => `<div class="ask"><h2 id="solo-pad">${name}<small>${tip ? tip.text : note}</small></h2>${adviceButton()}</div>`;
-  const basic = ["solo6", "solo7", "solo8", "solo8small", "small", "ab9"];
+  const ask = (name, note, button = adviceButton()) => `<div class="ask"><h2 id="solo-pad">${name}<small>${tip ? tip.text : note}</small></h2>${button}</div>`;
 
   function announcePad() {
     const shut = closedTo(game);
@@ -338,27 +336,37 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     return ask("Tu annonces ?", shut !== null ? `Tu donnes, donc tu parles en dernier : ${shut} est interdit.` : `${total} annoncé${plural(total)} sur ${game.cards}`) +
       `<div class="keys" style="--columns:${columns}">${Array.from({length:game.cards + 1}, (_, bid) => `<button type="button" data-action="solo-announce" data-value="${bid}" class="${tip?.bid === bid ? "target" : ""}${bid === shut ? " closed" : ""}" aria-label="${bid} pli${plural(bid)}${bid === shut ? ", interdit au donneur" : ""}" ${bid === shut ? "disabled" : ""}>${bid}</button>`).join("")}</div>`;
   }
+  // Each key is a whole announcement, said with one touch. Abundances and misères open from a key of their own.
   function auctionPad() {
     const list = choices(game);
     const same = bid => tip?.choice && ["type", "id", "suit", "with"].every(field => bid[field] === tip.choice[field]);
-    const button = (bid, span, label = null) => keyButton("solo-bid", list.indexOf(bid), label ?? (bid.type === "propose" ? "Proposer" + signOf(bid.suit) : bid.type === "hold" ? "Maintenir" + signOf(bid.suit) : bid.type === "alone" ? contractName(bid.id) + signOf(bid.suit) : bid.type === "accept" ? `Emballer avec ${names[bid.with]}${signOf(bid.suit)}${bid.id === "duo8" ? "" : " " + contractName(bid.id)}` : bidName(bid).replace("Monte", "Monter")), {on:null, span, hint:same(bid)});
-    const suited = list.filter(bid => ["propose", "alone", "hold"].includes(bid.type) && bid.suit != null);
-    const open = suitOrder.filter(value => suited.some(bid => bid.suit === value));
-    if (!open.includes(suit)) suit = [...open].sort((a, b) => game.hands[0].filter(card => suitOf(card) === b).length - game.hands[0].filter(card => suitOf(card) === a).length)[0] ?? null;
-    const own = list.filter(bid => ["propose", "alone", "hold"].includes(bid.type) && (bid.suit == null || bid.suit === suit));
-    const isBasic = bid => ["propose", "hold"].includes(bid.type) || basic.includes(bid.id);
-    const first = own.filter(isBasic);
-    const rest = own.filter(bid => !isBasic(bid));
-    const visible = more || !first.length ? [...first, ...rest] : first;
-    const partners = list.filter(bid => ["accept", "raise", "join"].includes(bid.type));
+    const label = bid => bid.type === "pass" ? "Passer" : bid.type === "propose" ? "Proposer" + signOf(bid.suit) : bid.type === "hold" ? "Maintenir" + signOf(bid.suit)
+      : bid.type === "accept" ? `Emballer ${names[bid.with]}${signOf(bid.suit)}${bid.id === "duo8" ? "" : " " + contractName(bid.id)}`
+      : bid.type === "alone" ? contractName(bid.id) + signOf(bid.suit) : bidName(bid).replace("Monte", "Monter");
+    const button = (bid, span, text = label(bid), name = "") => keyButton("solo-bid", list.indexOf(bid), text, {on:null, span, hint:same(bid), name});
+    // As many keys on a line as fit: four go two by two, the odd one out takes the line.
+    const lines = (bids, across = bids.length === 3 ? 3 : 2) => bids.map((bid, index) => button(bid, bids.length % across && index === bids.length - 1 ? 6 : 6 / across)).join("");
+    const of = (...types) => list.filter(bid => types.includes(bid.type));
+    const group = name => of("alone").filter(bid => familyOf(bid.id) === name);
+    const back = '<button type="button" class="pad-button" data-action="solo-menu" data-value="">Retour</button>';
+    if (menu === "abundance" && group(menu).length) {
+      const bids = group(menu);
+      return ask("Quelle abondance ?", "Touche l’atout sur la ligne de ton contrat.", back) + `<div class="solo-grid">${[...new Set(bids.map(bid => bid.id))].map(id => `<span>${id === "ab9" ? "Abondance 9" : contractName(id)}</span>${suitOrder.map(value => {
+        const bid = bids.find(item => item.id === id && item.suit === value);
+        return bid ? button(bid, 1, signOf(value), `${contractName(id)} à ${suitNames[value]}`) : "<i></i>";
+      }).join("")}`).join("")}</div>`;
+    }
+    if (menu === "misery" && group(menu).length) return ask("Quelle misère ?", "Chacun pour soi, sans atout.", back) + `<div class="contracts">${group(menu).map(bid => button(bid, 6)).join("")}</div>`;
+    const offers = of("accept");
+    const proposals = of("propose").sort((a, b) => suitOrder.indexOf(a.suit) - suitOrder.indexOf(b.suit));
     const said = game.said[0];
-    const holding = list.some(bid => bid.type === "hold");
-    const note = game.trou ? "Il faut plus fort qu’un trou." : said?.type === "propose" ? holding ? "Une couleur plus haute est annoncée. Tu maintiens la tienne ?" : game.high ? "Il faut plus fort pour jouer seul." : "Personne n’a emballé. Seul, ou passe ?" : said ? "Quelqu’un est passé devant. Tu montes ?" : open.length > 1 ? "Choisis une couleur, puis ton contrat." : "Il faut plus fort pour prendre la main.";
-    const offers = partners.filter(bid => bid.type === "accept");
-    const together = partners.length ? `<div class="contracts solo-together">${partners.map((bid, index) => button(bid, partners.length % 2 && index === partners.length - 1 ? 6 : 3)).join("")}</div>` : "";
-    return ask("Tu annonces ?", offers.length && !said ? `${offers.length > 1 ? "Emballe une proposition" : `Emballe avec ${names[offers[0].with]}`}, ou choisis ta couleur.` : note) + together + (open.length > 1 ? suitKeys("solo-suit", suit, open) : "") +
-      `<div class="contracts">${visible.map(bid => button(bid, 2)).join("")}
-      ${rest.length && first.length ? keyButton("solo-more", "", more ? "Moins de contrats" : "Plus de contrats", {on:null, span:3}) : ""}${button(list[0], rest.length && first.length ? 3 : 6, "Passer")}</div>`;
+    const holding = of("hold").length;
+    const note = game.trou ? "Il faut plus fort qu’un trou." : said?.type === "propose" ? holding ? "Une couleur plus haute est annoncée. Tu maintiens la tienne ?" : game.high ? "Il faut plus fort pour jouer seul." : offers.length ? "Personne ne t’a emballé. Emballe, joue seul, ou passe." : "Personne n’a emballé. Seul, ou passe ?" : said ? "Quelqu’un est passé devant. Tu montes ?"
+      : offers.length === 1 ? `${names[offers[0].with]} propose ${suitNames[offers[0].suit]}. Tu emballes ?` : offers.length ? "Tu emballes quelqu’un ?" : proposals.length ? "Propose une couleur, ou passe." : "Il faut plus fort pour prendre la main.";
+    const menus = [["abundance", "Abondance…"], ["misery", "Misère…"]].filter(([name]) => group(name).length);
+    const foot = 6 / (menus.length + 1);
+    return ask("Tu annonces ?", note) + `<div class="contracts">${lines(offers, 2)}${lines(of("raise", "join"), 2)}${lines(of("hold"))}${lines(group("solo"))}${lines(proposals)}
+      ${menus.map(([name, text]) => keyButton("solo-menu", name, text, {on:null, span:foot})).join("")}${button(list[0], foot)}</div>`;
   }
   const pausePad = () => {
     const [name, note] = pauseWords();
@@ -472,8 +480,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   });
   const acting = phase => atTable() && game.phase === phase && mine() && !shown && !pause;
   function said() {
-    tip = suit = null;
-    more = false;
+    tip = menu = null;
     void proceed();
   }
   return {
@@ -510,8 +517,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       "solo-tip"() { if (["bid", "trump", "play", "discard"].some(acting)) advise(); },
       "solo-announce"(value) { if (acting("bid")) { announce(game, Number(value)); said(); } },
       "solo-bid"(value) { if (acting("bid")) { speak(game, choices(game)[Number(value)]); said(); } },
-      "solo-suit"(value) { suit = Number(value); draw(); },
-      "solo-more"() { more = !more; draw(); },
+      "solo-menu"(value) { menu = value || null; draw(); },
       "solo-trump"(value) { if (acting("trump")) { chooseTrump(game, Number(value)); said(); } },
       "solo-card"(value) {
         if (acting("discard")) {
