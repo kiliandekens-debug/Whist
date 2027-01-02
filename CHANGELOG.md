@@ -7,10 +7,24 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
-## 1.25.0 — 2027-01-01
+## 1.27.0 — 2027-01-02
 
 ### Ajouté
 - Créer un compte ou se connecter avec Apple ou Google, en plus de l’adresse e-mail.
+
+## 1.26.1 — 2027-01-01
+
+### Modifié
+- Contre l’app, pendant les annonces : les quatre joueurs sont alignés dans l’ordre de parole, du premier au dernier. Une phrase dit qui donne et quand tu parles, et le donneur porte le mot « donne ».
+- Pendant les plis, un numéro sur chaque joueur montre l’ordre dans lequel on joue.
+
+## 1.26.0 — 2027-01-01
+
+### Ajouté
+- « Jouer contre l’app », depuis l’accueil : une vraie partie de Whist ou de Rikiki contre trois adversaires, sans connexion, en trois niveaux. Ces parties restent sur l’appareil et ne comptent pas dans les classements.
+- Whist : propositions, maintien, solo quand personne ne suit, donne double quand tout le monde passe, surenchères, trou, misères, piccolo, abondances et chelems, avec les points du barème.
+- Un conseil à la demande, et après chaque donne les quatre mains ouvertes avec l’erreur la plus coûteuse.
+- Rikiki : une donne du jour, la même pour tout le monde.
 
 ## 1.24.0 — 2027-01-01
 
