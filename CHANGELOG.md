@@ -7,6 +7,16 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
+## 1.29.0 — 2027-01-02
+
+### Ajouté
+- L’app Android, avec les mêmes écrans que l’iPhone. Elle n’est pas encore sur Google Play.
+- « Signaler », dans un carnet partagé : un contenu, un nom ou un membre déplacé. Le signalement arrive dans les réglages de la personne qui gère l’application.
+- Des conditions d’utilisation, à accepter avant de créer ou de rejoindre un carnet partagé.
+
+### Modifié
+- La page d’aide explique pas à pas comment supprimer son compte, aussi depuis le site.
+
 ## 1.28.1 — 2027-01-02
 
 ### Modifié

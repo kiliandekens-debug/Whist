@@ -17,7 +17,7 @@
     h1 {margin:0;font-size:42px;font-weight:800}
     h2 {margin:36px 0 8px;padding-top:28px;border-top:1px solid var(--line);font-size:24px}
     p,ul {margin:10px 0}
-    ul {padding-left:22px}
+    ul,ol {padding-left:22px}
     li {margin:6px 0}
     a {color:var(--link)}
     .muted {color:var(--muted)}
@@ -26,10 +26,12 @@
 <body>
 <main>
   <h1>Aide et confidentialité</h1>
-  <p class="muted">Whist &amp; Rikiki, sur iPhone et sur whist.kadeon.be. Mis à jour le 1er janvier 2027.</p>
+  <p class="muted">Whist &amp; Rikiki, sur iPhone, sur Android et sur whist.kadeon.be. Mis à jour le 2 janvier 2027.</p>
+  <p><a href="#supprimer">Supprimer ton compte et tes données</a> · <a href="/conditions">Conditions d’utilisation</a></p>
 
   <h2 id="aide">Une question, un problème ?</h2>
-  <p>Écris à <a href="mailto:contact@kadeon.be">contact@kadeon.be</a>, pour une panne, une question sur tes données ou un contenu déplacé dans un carnet partagé. L’application est éditée par Kadeon, responsable de tes données.</p>
+  <p>Pour un nom, un contenu ou un membre déplacé dans un carnet partagé, le plus rapide est dans l’application : ouvre le carnet, puis touche « Signaler ».</p>
+  <p>Pour le reste, écris à <a href="mailto:contact@kadeon.be">contact@kadeon.be</a>, pour une panne ou une question sur tes données, par exemple. L’application est éditée par Kadeon, responsable de tes données.</p>
 
   <h2>Sans compte</h2>
   <p>Ton carnet reste sur ton appareil. Nous ne recevons ni tes joueurs, ni tes parties. Supprimer l’application, ou les données du site, efface ce carnet.</p>
@@ -43,6 +45,7 @@
     <li>si tu te connectes avec Google : un identifiant, ton nom, ton adresse e-mail et l’adresse de ta photo de profil, que nous n’affichons pas ;</li>
     <li>ton prénom, montré aux membres de tes carnets ;</li>
     <li>tes carnets : leur nom, les pseudos des joueurs, les groupes, les parties, les scores et le barème ;</li>
+    <li>les signalements que tu envoies, avec ton compte et celui de la personne signalée ;</li>
     <li>qui est membre de chaque carnet et depuis quand, et les comptes qui en sont bloqués.</li>
   </ul>
   <p>Les membres d’un carnet partagé voient et modifient son contenu. Si tu crées un lien de suivi, toute personne qui l’a voit la partie en cours et la dernière partie terminée, jusqu’à ce que tu le désactives.</p>
@@ -53,8 +56,15 @@
   <h2>Où sont tes données</h2>
   <p>Deux prestataires les traitent pour nous : Supabase, qui garde les comptes et les carnets en Irlande, et Vercel, qui héberge le site. Comme tout hébergeur, ils reçoivent des données techniques, dont l’adresse IP, pour la sécurité et le fonctionnement du service.</p>
 
-  <h2>Supprimer tes données</h2>
-  <p>Tu peux supprimer ton compte dans l’application, depuis « Réglages ». Ton adresse, ton mot de passe s’il y en a un, ton prénom de membre et les carnets dont tu es le seul membre sont effacés tout de suite. Un carnet partagé reste aux autres membres, avec ses parties et les pseudos des joueurs, et le membre le plus ancien en devient responsable. Supprimer un carnet l’efface pour tous ses membres.</p>
+  <h2 id="supprimer">Supprimer ton compte et tes données</h2>
+  <p>Dans l’application, ou <a href="/reglages">sur whist.kadeon.be</a> si tu ne l’as plus sur ton téléphone :</p>
+  <ol>
+    <li>connecte-toi avec ton compte ;</li>
+    <li>descends tout en bas de la page ;</li>
+    <li>touche « Supprimer mon compte », puis confirme.</li>
+  </ol>
+  <p>Si tu n’arrives plus à te connecter, écris à <a href="mailto:contact@kadeon.be?subject=Supprimer%20mon%20compte">contact@kadeon.be</a> depuis l’adresse de ton compte.</p>
+  <p>Ton adresse, ton mot de passe s’il y en a un, ton prénom de membre et les carnets dont tu es le seul membre sont effacés tout de suite. Un carnet partagé reste aux autres membres, avec ses parties et les pseudos des joueurs, et le membre le plus ancien en devient responsable. Supprimer un carnet l’efface pour tous ses membres.</p>
   <p>Si tu te connectes avec Apple, retire aussi l’application de ton compte Apple : sur ton iPhone, dans Réglages, ton nom, « Se connecter avec Apple ». Nous ne pouvons pas le faire à ta place.</p>
   <p>Nous gardons aussi quelques versions récentes de chaque carnet partagé, pour que la personne qui le gère puisse réparer une erreur. Elles disparaissent avec le carnet.</p>
   <p>Sans suppression, nous gardons tes données tant que ton compte existe. Des copies de sécurité et des journaux techniques peuvent subsister un temps chez nos prestataires.</p>

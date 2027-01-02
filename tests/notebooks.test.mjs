@@ -18,6 +18,7 @@ export async function database() {
     insert into whist_share (owner_id, token) values ('old-owner', repeat('a', 64));`);
   await db.exec(await sql("whist-notebooks"));
   await db.exec(await sql("whist-backups"));
+  await db.exec(await sql("whist-reports"));
   const user = async email => (await db.query("insert into auth.users (email) values ($1) returning id", [email])).rows[0].id;
   // Runs one function as the application would, with no other right than a signed-in person's.
   const as = (id, role = "authenticated") => async (name, ...values) => db.transaction(async tx => {
@@ -159,4 +160,32 @@ test("the storage function still writes, without any right on the versions", asy
     await tx.query("update public.whist_state set revision = 2, snapshot = '{\"history\":[1]}' where owner_id = $1", [id]);
   });
   assert.equal(await count(db, "whist_backup", `owner_id = '${id}'`), 1);
+});
+
+test("a member reports someone, and only the person who runs the application reads it", async () => {
+  const {db, user, as} = await open();
+  const [annaId, benId, carlId, boss] = [await user("a@x.be"), await user("b@x.be"), await user("c@x.be"), await user("d@x.be")];
+  await db.query("insert into whist_moderator values ($1)", [boss]);
+  const [anna, ben, carl] = [annaId, benId, carlId].map(id => as(id));
+  const id = await anna("whist_create_notebook", "Signalé", "Anna");
+  await ben("whist_join", await anna("whist_invite", id), "Ben");
+  await ben("whist_report", id, annaId, "name", " Un pseudo ");
+  await ben("whist_report", id, null, "content", "Une partie");
+  await assert.rejects(carl("whist_report", id, null, "content", "x"), /not_member/);
+  await assert.rejects(ben("whist_report", id, carlId, "content", "x"), /not_member/);
+  await assert.rejects(ben("whist_report", id, null, "unknown", "x"), /whist_report_reason_check/);
+  assert.deepEqual(await anna("whist_reports"), []);
+  const reports = await as(boss)("whist_reports");
+  assert.deepEqual(reports.map(({notebook, person, reporter, reason, details}) => [notebook, person, reporter, reason, details]),
+    [["Signalé", "Anna", "Ben", "name", "Un pseudo"], ["Signalé", null, "Ben", "content", "Une partie"]]);
+  await assert.rejects(ben("whist_close_report", reports[0].id), /not_owner/);
+  await as(boss)("whist_close_report", reports[0].id);
+  assert.equal((await as(boss)("whist_reports")).length, 1);
+  for (let sent = 2; sent < 10; sent++) await ben("whist_report", id, null, "other", "encore");
+  await assert.rejects(ben("whist_report", id, null, "other", "encore"), /too_many_reports/);
+  await assert.rejects(as(null, "anon")("whist_reports"), /permission denied/);
+  await ben("whist_delete_account");
+  assert.equal((await as(boss)("whist_reports"))[0].reporter, null);
+  await anna("whist_delete_notebook", id);
+  assert.equal(await count(db, "whist_report"), 0);
 });

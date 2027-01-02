@@ -1,11 +1,12 @@
-// The iPhone app calls from its own address. Every request still needs a member's session.
-const appOrigin = "capacitor://localhost";
+// The iPhone and Android apps call from their own address. Every request still needs a member's session.
+const appOrigins = ["capacitor://localhost", "https://localhost"];
 
 export default {
   async fetch(request) {
     const headers = {"Cache-Control":"no-store","Content-Type":"application/json","Vary":"Origin"};
-    if (request.headers.get("Origin") === appOrigin) {
-      headers["Access-Control-Allow-Origin"] = appOrigin;
+    const origin = request.headers.get("Origin");
+    if (appOrigins.includes(origin)) {
+      headers["Access-Control-Allow-Origin"] = origin;
       if (request.method === "OPTIONS") {
         return new Response(null,{status:204,headers:{...headers,
           "Access-Control-Allow-Methods":"GET, PUT","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"86400"}});

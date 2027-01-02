@@ -1,0 +1,46 @@
+apply plugin: 'com.android.application'
+
+// Set by google-play.yml. Elsewhere the release is signed with the throwaway debug key, only to be tried out.
+def storePath = System.getenv('ANDROID_KEYSTORE_PATH')
+
+android {
+    namespace = "be.kadeon.whist"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "be.kadeon.whist"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as Integer)
+        versionName new groovy.json.JsonSlurper().parse(file('../../../package.json')).version
+    }
+    signingConfigs {
+        if (storePath) {
+            upload {
+                storeFile file(storePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig storePath ? signingConfigs.upload : signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation "androidx.browser:browser:1.10.0"
+    implementation "androidx.credentials:credentials:1.6.0"
+    implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
+    implementation "com.google.android.libraries.identity.googleid:googleid:1.2.1"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

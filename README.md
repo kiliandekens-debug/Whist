@@ -101,11 +101,30 @@ signer l’app.
 
 Une version mise en ligne sur le site n’arrive dans l’app qu’au prochain envoi.
 
+## App Android
+
+La même app, dans `ios-app/android/`, avec les mêmes pages et le même `native.mjs`.
+`WebSignIn.java` ouvre la page d’Apple dans le navigateur, et `api/apple.mjs` renvoie la
+réponse à l’app. `GoogleSignIn.java` affiche la fenêtre de comptes de Google : il faut, dans
+le projet Google Cloud, un identifiant « Android » avec `be.kadeon.whist` et l’empreinte
+SHA-1 de chaque signature (celle de Google Play et celle de l’envoi).
+
+Chaque pull request compile l’app, l’ouvre dans un téléphone simulé et joint les captures.
+L’action « Préparer l’envoi sur Google Play » produit le fichier signé `.aab`, à déposer dans
+Google Play Console. Il faut deux secrets GitHub : `ANDROID_KEYSTORE` (le fichier de clé en
+base64) et `ANDROID_KEYSTORE_PASSWORD`.
+
+## Signalements
+
+`supabase/whist-reports.sql` est à exécuter une fois, après `whist-notebooks.sql`. Les
+comptes de `whist_moderator` voient les signalements dans « Réglages ».
+
 ## App Store
 
 La fiche est dans `ios-app/fastlane/` : textes (`metadata/`), classification par âge
 et images. `node ios-app/fastlane/screenshots.mjs` redessine les images à partir des
 vrais écrans, avec des joueurs inventés (Playwright nécessaire).
+Avec `--android`, il dessine celles de Google Play dans `ios-app/play-store/`, à côté de `fiche.md`.
 
 Après l’envoi sur TestFlight, l’action « Envoyer sur l’App Store » remplit la fiche
 de la version de `package.json`, vérifie la clé et l’état de la version, ou l’envoie à

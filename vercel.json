@@ -5,6 +5,7 @@
   "regions": ["fra1"],
   "rewrites": [
     {"source":"/confidentialite","destination":"/confidentialite.html"},
+    {"source":"/conditions","destination":"/conditions.html"},
     {"source":"/(accueil|nouvelle-partie|partie|historique|joueurs|classements|bareme|groupes|regles|reglages|contre-l-app)","destination":"/index.html"},
     {"source":"/nouvelle-partie/(table|rikiki)","destination":"/index.html"},
     {"source":"/(historique|joueurs|suivre|rejoindre)/:id","destination":"/index.html"}

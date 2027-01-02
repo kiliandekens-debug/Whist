@@ -1,5 +1,6 @@
 // Draws the App Store pictures (1320 x 2868) from the real screens, with made-up players and games.
 // Needs Playwright: node fastlane/screenshots.mjs
+// With --android, draws the ones of Google Play (1080 x 1920), its banner and its icon.
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {createRequire} from "node:module";
@@ -9,7 +10,8 @@ import {byId, calculateRound, rikikiPlan, rikikiPoints} from "../../score.mjs";
 
 const {chromium} = createRequire(import.meta.url)("playwright");
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const output = fileURLToPath(new URL("screenshots/fr-FR/", import.meta.url));
+const android = process.argv.includes("--android");
+const output = fileURLToPath(new URL(android ? "../play-store/" : "screenshots/fr-FR/", import.meta.url));
 const types = {".mjs":"text/javascript", ".css":"text/css", ".svg":"image/svg+xml", ".png":"image/png", ".woff2":"font/woff2", ".html":"text/html"};
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
@@ -91,6 +93,11 @@ const shots = [
   {name:"5-fin", title:"Le podium<br>de la soirée", kind:"rikiki", path:"/historique/g2", data:notebook},
   {name:"6-accueil", title:"Deux jeux,<br>un carnet", kind:"whist", path:"/accueil", data:notebook, dark:true, shared:{name:"Les vendredis", members:5}},
 ];
+const phone = android
+  ? {page:{width:412, height:892}, insets:{top:36, bottom:24}, poster:{width:432, height:768}, scale:2.5, top:176, text:50, body:30, screen:22, hole:"left:50%;top:10px;width:16px;height:16px;margin-left:-8px;border-radius:8px", clock:"left:22px;top:7px"}
+  : {page:{width:440, height:956}, insets:{top:62, bottom:34}, poster:{width:440, height:956}, scale:3, top:196, text:54, body:58, screen:50, hole:"left:50%;top:11px;width:100px;height:29px;margin-left:-50px;border-radius:15px", clock:"left:46px;top:15px"};
+const fonts = `@font-face {font-family:Gabarito;src:url(${origin}/fonts/gabarito.woff2) format("woff2");font-weight:400 900}
+      @font-face {font-family:Figtree;src:url(${origin}/fonts/figtree.woff2) format("woff2");font-weight:300 900}`;
 const looks = {
   whist:{back:"#ffc83d", ink:"#123524"},
   rikiki:{back:"#ff8066", ink:"#1b1750"},
@@ -98,19 +105,19 @@ const looks = {
 const browser = await chromium.launch();
 try {
   for (const {name, title, kind, path, data, dark, shared, solo, before} of shots) {
-    const context = await browser.newContext({viewport:{width:440, height:956}, deviceScaleFactor:3, isMobile:true, hasTouch:true,
+    const context = await browser.newContext({viewport:phone.page, deviceScaleFactor:phone.scale, isMobile:true, hasTouch:true,
       colorScheme:dark ? "dark" : "light", locale:"fr-BE", timezoneId:"Europe/Brussels", reducedMotion:"reduce"});
     const page = await context.newPage();
     const failures = [];
     page.on("pageerror", error => failures.push(error.message));
-    await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", {insets:{top:62, bottom:34}});
-    await page.addInitScript(([value, notebook, solo]) => {
+    await (await context.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", {insets:phone.insets});
+    await page.addInitScript(([value, notebook, solo, platform]) => {
       localStorage.setItem("carnet-whist-v1", value);
       if (solo) localStorage.setItem("whist-solo-v1", solo);
       window.whistNative = {origin:""};
       if (notebook) window.whistAuth = {notebook, openNotebooks() {}};
-      document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.native = "ios"; });
-    }, [JSON.stringify(data), shared ?? null, solo ? JSON.stringify(solo) : null]);
+      document.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.native = platform; });
+    }, [JSON.stringify(data), shared ?? null, solo ? JSON.stringify(solo) : null, android ? "android" : "ios"]);
     await page.goto(origin + path);
     await page.locator("#app h1, #app h2").first().waitFor();
     await before?.(page);
@@ -121,21 +128,38 @@ try {
     // The same page then becomes the poster, so the fonts are at hand.
     const {back, ink} = looks[kind];
     await page.goto(origin + "/confidentialite.html");
+    await page.setViewportSize(phone.poster);
     await page.setContent(`<!doctype html><style>
-      @font-face {font-family:Gabarito;src:url(${origin}/fonts/gabarito.woff2) format("woff2");font-weight:400 900}
-      @font-face {font-family:Figtree;src:url(${origin}/fonts/figtree.woff2) format("woff2");font-weight:300 900}
+      ${fonts}
       * {box-sizing:border-box}
-      body {margin:0;width:440px;height:956px;overflow:hidden;background:${back};color:${ink}}
-      h1 {margin:0;padding:44px 32px 0;font:800 54px/1 Gabarito;letter-spacing:-.02em}
-      .phone {position:absolute;left:36px;top:196px;width:368px;height:791px;padding:8px;border-radius:58px;background:#0c0f0d}
-      .screen {position:relative;width:352px;height:765px;border-radius:50px;overflow:hidden}
+      body {margin:0;width:${phone.poster.width}px;height:${phone.poster.height}px;overflow:hidden;background:${back};color:${ink}}
+      h1 {margin:0;padding:44px 32px 0;font:800 ${phone.text}px/1 Gabarito;letter-spacing:-.02em}
+      .phone {position:absolute;left:50%;top:${phone.top}px;width:368px;height:791px;margin-left:-184px;padding:8px;border-radius:${phone.body}px;background:#0c0f0d}
+      .screen {position:relative;width:352px;height:${352 * phone.page.height / phone.page.width}px;border-radius:${phone.screen}px;overflow:hidden}
       img {display:block;width:100%}
-      .island {position:absolute;left:50%;top:11px;width:100px;height:29px;margin-left:-50px;border-radius:15px;background:#000}
-      .clock {position:absolute;left:46px;top:15px;font:600 15px/22px Figtree;color:${white ? "#fff" : "#13211a"}}
+      .island {position:absolute;${phone.hole};background:#000}
+      .clock {position:absolute;${phone.clock};font:600 15px/22px Figtree;color:${white ? "#fff" : "#13211a"}}
     </style><h1>${title}</h1><div class="phone"><div class="screen"><img src="data:image/png;base64,${screen}"><div class="clock">21:41</div><div class="island"></div></div></div>`);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({path:output + name + ".png", omitBackground:false});
     await context.close();
+  }
+  if (android) {
+    const icon = await readFile(join(root, "icon.svg"), "utf8");
+    // Google rounds the corners itself.
+    const square = icon.replace('rx="21"', "");
+    const draw = async (name, width, height, body) => {
+      const page = await browser.newPage({viewport:{width, height}});
+      await page.goto(origin + "/confidentialite.html");
+      await page.setContent(`<!doctype html><style>${fonts} body {margin:0;width:${width}px;height:${height}px;overflow:hidden}</style>${body}`);
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({path:output + name + ".png"});
+      await page.close();
+    };
+    await draw("icone-512", 512, 512, square.replace("<svg", '<svg width="512" height="512"'));
+    await draw("banniere-1024x500", 1024, 500, `<style>body {display:flex;align-items:center;gap:36px;box-sizing:border-box;padding:0 72px;background:#ffc83d;color:#123524}
+      h1 {margin:0;font:800 104px/.95 Gabarito;letter-spacing:-.02em} p {margin:20px 0 0;font:600 30px/1.25 Figtree}</style>
+      ${square.replace("<svg", '<svg width="380" height="380" style="flex:none"')}<div><h1>Whist<br>& Rikiki</h1><p>Le carnet de scores du groupe</p></div>`);
   }
 } finally {
   await browser.close();
