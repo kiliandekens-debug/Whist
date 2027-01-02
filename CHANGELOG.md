@@ -7,7 +7,7 @@ l’application vient de `package.json`.
 - Deuxième chiffre : nouvelle fonctionnalité.
 - Troisième chiffre : correction.
 
-## 1.28.0 — 2027-01-02
+## 1.29.0 — 2027-01-02
 
 ### Ajouté
 - L’app Android, avec les mêmes écrans que l’iPhone. Elle n’est pas encore sur Google Play.
@@ -16,6 +16,20 @@ l’application vient de `package.json`.
 
 ### Modifié
 - La page d’aide explique pas à pas comment supprimer son compte, aussi depuis le site.
+
+## 1.28.0 — 2027-01-02
+
+### Ajouté
+- Contre l’app, au Whist : quand le contrat est connu, un écran dit qui joue avec qui, le contrat et les plis à faire. La partie attend que tu touches « Jouer ». Ensuite, chaque joueur porte « avec toi » ou « contre toi ».
+- Le rythme se choisit avant la partie : tranquille, normal ou rapide. Le rythme normal est plus lent qu’avant.
+
+### Modifié
+- Les propositions à emballer sont en premier, et chaque annonce montre sa couleur.
+- « Nouvelle partie » s’ouvre sur un écran qui dit que les scores repartent à zéro et qui donne.
+
+### Corrigé
+- Quitter la table en pleine donne ne fait plus recommencer les annonces : « Continuer » reprend au même point.
+- « Tu donnes » ne passe plus par-dessus les scores sur un écran bas.
 
 ## 1.27.1 — 2027-01-02
 

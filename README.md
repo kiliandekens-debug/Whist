@@ -33,6 +33,15 @@ le carnet peut y revenir, par `whist_backups` et `whist_restore_backup`.
 La `Content-Security-Policy` de `vercel.json` contient l’empreinte du script écrit dans
 `index.html` : si ce script change, un test donne l’erreur et l’empreinte est à refaire.
 
+## Version bêta
+
+Un second projet Vercel, `carnet-whist-beta`, construit la branche `beta` avec `WHIST_BETA=1`,
+à l’adresse https://whist-rikiki-beta.vercel.app.
+`scripts/beta.mjs` lui donne un nom, une icône (`beta/`) et un repère « Bêta ». Sans
+`SUPABASE_URL`, elle garde tout sur l’appareil, sans comptes. Avec une base, il faut la sienne :
+le build refuse celle du vrai site. Ajouter alors son adresse à `connect-src` dans `vercel.json`.
+On fusionne d’abord dans `beta` pour essayer, puis dans `main` pour mettre en ligne.
+
 ## Synchronisation et hors connexion
 
 `sw.js` garde une copie de l’application et l’affiche tout de suite ; chaque
@@ -118,8 +127,9 @@ vrais écrans, avec des joueurs inventés (Playwright nécessaire).
 Avec `--android`, il dessine celles de Google Play dans `ios-app/play-store/`, à côté de `fiche.md`.
 
 Après l’envoi sur TestFlight, l’action « Envoyer sur l’App Store » remplit la fiche
-de la version de `package.json`. Avec la case cochée, elle l’envoie aussi à la
-validation d’Apple. La version acceptée attend ensuite une mise en vente manuelle.
+de la version de `package.json`, vérifie la clé et l’état de la version, ou l’envoie à
+la validation d’Apple. L’envoi demande un brouillon, préparé dans App Store Connect avec
+« Add for Review » et les notes de `review_notes.txt`. La version acceptée attend ensuite une mise en vente manuelle.
 Les coordonnées de contact et le compte de démonstration pour Apple, les réponses
 « App Privacy » et le statut de commerçant se remplissent dans App Store Connect.
 L’adresse de contact publique est dans `confidentialite.html`.
