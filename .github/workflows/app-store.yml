@@ -1,11 +1,12 @@
 name: Envoyer sur l'App Store
 
 # Started by hand, after the same version went through "Envoyer sur TestFlight".
+# It only fills in the page. The version is sent to review on App Store Connect, where the demo account is kept.
 on:
   workflow_dispatch:
     inputs:
-      submit:
-        description: "Envoyer aussi la version à la validation d'Apple"
+      check:
+        description: "Essayer seulement la clé Apple, sans rien envoyer"
         type: boolean
         default: false
 
@@ -43,10 +44,14 @@ jobs:
         working-directory: ios-app
         env:
           PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
-          SUBMIT: ${{ inputs.submit }}
+          CHECK: ${{ inputs.check }}
         run: |
           export KEY_FILE="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           trap 'rm -f "$KEY_FILE"' EXIT
           node apple-key.mjs "$KEY_FILE"
+          if [ "$CHECK" = true ]; then
+            node apple-capability.mjs "$KEY_FILE"
+            exit
+          fi
           export APP_VERSION="$(node -p 'require("../package.json").version')"
-          bundle exec fastlane ios store submit:"$SUBMIT"
+          bundle exec fastlane ios store
