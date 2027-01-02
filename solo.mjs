@@ -67,7 +67,7 @@ export function readSolo(text) {
 
 // `ui` holds the drawing helpers of the app, `rulesFor(kind)` the points this notebook is set to.
 export function createSolo({app, render, isOpen, rulesFor, ui}) {
-  const {shape, icon, avatar, gameArt, roundButton, signed, plural} = ui;
+  const {shape, icon, gameArt, roundButton, signed, plural} = ui;
   const key = "whist-solo-v1";
   let text = null;
   try { text = localStorage.getItem(key); } catch {}
@@ -278,7 +278,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       return ["is-set", bid.type === "trou" ? "trou" : bid.type === "with" ? "avec " + (game.trou.taker ? names[game.trou.taker] : "toi") : ["propose", "hold"].includes(bid.type) ? (bid.type === "hold" ? "maintient" : "propose") + signOf(bid.suit)
         : contractName(bid.id) + signOf(bid.suit)];
     }
-    return [game.takers.includes(seat) === game.takers.includes(0) ? "is-good" : "is-set", `${game.made[seat]} pli${plural(game.made[seat])}`];
+    return ["", ""];
   }
   const capital = value => value[0].toUpperCase() + value.slice(1);
   function title() {
@@ -289,9 +289,7 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
       return [match.daily ? "Donne du jour" : `Donne ${at} sur ${match.plan.length}`, `${game.cards} carte${plural(game.cards)}, ${game.phase === "bid" ? (game.dealer ? names[game.dealer] + " donne" : "tu donnes") : `${total} annoncé${plural(total)} en tout`}`];
     }
     if (!game.contract) return [`Tour ${at} sur ${match.plan.length}`, (game.doubled ? "Donne double. " : "") + (game.high && pause !== "new" ? `${contractName(game.high.id)}${game.high.suit == null ? "" : " à " + suitNames[game.high.suit]} : ${people(game.high.takers)}` : "Les annonces")];
-    const {target} = byId[game.contract];
-    const tricks = sum(game.takers.map(seat => game.made[seat]));
-    return [contractName(game.contract), `${capital(people(game.takers))}, ${target ? `${tricks} pli${plural(tricks)} sur ${target}` : "aucun pli à faire"}${game.doubled ? ", double" : ""}`];
+    return [contractName(game.contract) + (game.trump < 0 || game.contract === "trou" ? "" : " à " + suitNames[game.trump]), `Tour ${at} sur ${match.plan.length}${game.doubled ? ", donne double" : ""}`];
   }
   // Who plays with whom, and for what: shown until the person is ready.
   function pauseWords() {
@@ -321,6 +319,37 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
   }
 
   // ---- Drawing
+  // Players carry the start of their name: a card sign would read as a suit, and a lone A as an ace.
+  const avatar = seat => `<span class="avatar letter tone${seat}" aria-hidden="true">${seat ? names[seat].slice(0, 2) : names[0]}</span>`;
+  const allied = seat => game.takers.includes(seat) === game.takers.includes(0);
+  const sideOf = seat => kind === "rikiki" ? "" : allied(seat) ? " is-ally" : " is-foe";
+  // What the person has to do, in one sentence, each side in its own colour.
+  function goal() {
+    const {takers} = game;
+    const {target, exact, mode} = byId[game.contract];
+    const inside = takers.includes(0);
+    const named = (seats, side) => `<em class="${side}">${people(seats)}</em>`;
+    const mates = [1, 2, 3].filter(allied);
+    const what = mode !== "misery" ? `faire ${target} plis` : exact ? "faire exactement un pli" : "";
+    if (!inside) {
+      const start = `Avec ${named(mates, "is-ally")}, `;
+      return start + (what ? `empêche ${named(takers, "is-foe")} de ${what}.` : `fais prendre un pli à ${takers.map(seat => named([seat], "is-foe")).join(" ou à ")}.`);
+    }
+    const mine = mode !== "misery" ? `fais ${target} plis` : exact ? "prends exactement un pli" : "ne prends aucun pli";
+    return mates.length ? `${mode === "misery" ? "Comme" : "Avec"} ${named(mates, "is-ally")}, ${mine}.` : mode === "misery" ? capital(mine) + "." : `${capital(mine)} contre <em class="is-foe">les trois autres</em>.`;
+  }
+  // The tricks of each side and how many it needs. In a misère, only the tricks of those who play it count.
+  function race() {
+    const {target, mode} = byId[game.contract];
+    const line = (seats, need) => {
+      const tricks = sum(seats.map(seat => game.made[seat]));
+      const name = seats.length === 1 ? names[seats[0]] : allied(seats[0]) ? "Vous" : "Eux";
+      return `<li class="${sideOf(seats[0])}" style="flex:${need ?? 1}"><span>${name} <b>${tricks}</b> ${need ? "sur " + need : "pli" + plural(tricks)}</span>${need ? `<i aria-hidden="true">${Array.from({length:need}, (_, step) => `<u${step < tricks ? ' class="is-on"' : ""}></u>`).join("")}</i>` : ""}</li>`;
+    };
+    const others = [0, 1, 2, 3].filter(seat => !game.takers.includes(seat));
+    const lines = mode === "misery" ? game.takers.map(seat => line([seat])) : [line(game.takers, target), line(others, 14 - target)];
+    return `<ol class="solo-race" role="list" aria-label="Plis de chaque camp">${(mode !== "misery" && !allied(game.takers[0]) ? lines.reverse() : lines).join("")}</ol>`;
+  }
   const cardFace = (card, extra = "") => `<span class="card ${isRed(suitOf(card)) ? "red-card" : ""} ${extra}"><b>${rankSigns[rankOf(card)]}</b>${shape(suitShapes[suitOf(card)])}${shape(suitShapes[suitOf(card)])}</span>`;
   const topBar = ([name, note], action = "solo-lobby", label = "Quitter la table") => `<div class="field-bar">${roundButton(action, label, "back")}<div class="field-title"><h1>${name}</h1><p class="field-note">${note}</p></div></div>`;
   const adviceButton = (style = "pad-button") => `<button type="button" class="${style}" data-action="solo-tip">Conseil</button>`;
@@ -390,29 +419,29 @@ export function createSolo({app, render, isOpen, rulesFor, ui}) {
     const sums = totals();
     const top = Math.max(...sums);
     const turning = seat => !shown && !pause && ["bid", "trump", "play"].includes(game.phase) && game.turn === seat ? " is-turn" : "";
-    // In a trick, a number gives each player's turn, starting with the one who leads.
-    const order = talking ? orderFrom(game.first) : (game.phase === "play" || shown) && !pause ? orderFrom(trick[0]?.seat ?? game.turn) : [];
-    const face = seat => `<span class="solo-face${turning(seat)}">${avatar(seat)}${!talking && order.length ? `<i><span class="sr-only">Joue en position </span>${order.indexOf(seat) + 1}</i>` : ""}${game.dealer === seat ? "<em>donne</em>" : ""}</span>`;
+    const order = talking ? orderFrom(game.first) : [];
+    const face = seat => `<span class="solo-face${turning(seat)}">${avatar(seat)}${game.dealer === seat ? "<em>donne</em>" : ""}</span>`;
+    // Everyone keeps a place, with the card they played in front of them.
     const place = seat => {
+      const item = trick.find(one => one.seat === seat);
       const [style, note] = noteOf(seat);
-      const ally = game.takers.includes(seat) === game.takers.includes(0);
-      const camp = kind === "rikiki" ? "" : `<span class="solo-camp${ally ? " is-ally" : ""}">${ally ? "avec toi" : "contre toi"}</span>`;
-      return `<div class="seat seat${seat}">${face(seat)}<strong>${names[seat]}${camp}<small class="${style}">${note}</small></strong></div>`;
+      const spot = pause ? "" : item ? cardFace(item.card, item === arrived && fresh ? "is-new" : "") : `<span class="card-slot${turning(seat)}"></span>`;
+      const lead = best?.seat === seat && trick.length > 1;
+      return `<div class="seat seat${seat}${sideOf(seat)}"><strong class="${turning(seat)}">${names[seat]}</strong>${note ? `<small class="${style}">${note}</small>` : ""}<div class="seat-card">${spot}${lead ? `<span class="seat-lead">${shown ? "gagne" : "en tête"}</span>` : ""}</div></div>`;
     };
     const speaker = (seat, step) => {
       const [style, note] = noteOf(seat);
       return `<li class="${turning(seat)}"><b>${turnNames[step]}</b>${face(seat)}<strong>${names[seat]}</strong><small class="${style}">${note}</small></li>`;
     };
     const trump = pause === "new" ? "" : game.turned !== null ? `<p class="solo-trump">Atout ${rankSigns[rankOf(game.turned)]}${signOf(game.trump)}</p>` : game.contract && game.trump >= 0 ? `<p class="solo-trump">Atout${signOf(game.trump)}</p>` : "";
-    const [style, note] = noteOf(0);
-    return `<section class="screen play solo-table" data-kind="${kind}">${gameArt(kind)}
-      <div class="wrap">${topBar(title())}
-        ${state.match.daily ? "" : `<ol class="solo-scores" role="list" aria-label="Scores">${sums.map((points, seat) => `<li class="${state.match.rounds.length && points === top ? "is-first" : ""}"><span>${names[seat]}</span><b>${signed(points)}</b></li>`).join("")}</ol>`}</div>
+    const playing = kind === "whist" && !talking && !pause;
+    return `<section class="screen play solo-table" data-kind="${kind}">${talking ? gameArt(kind) : ""}
+      <div class="wrap${playing ? " solo-goal" : ""}">${topBar(playing ? [goal(), game.doubled ? "Donne double" : ""] : title())}
+        ${state.match.daily || !talking && !pause ? "" : `<ol class="solo-scores" role="list" aria-label="Scores">${sums.map((points, seat) => `<li class="${state.match.rounds.length && points === top ? "is-first" : ""}"><span>${names[seat]}</span><b>${signed(points)}</b></li>`).join("")}</ol>`}${playing ? race() : ""}</div>
       <div class="solo-felt${talking ? " is-talking" : ""}">${talking ? `<p class="solo-speaking">${speaking().map(line => `<span>${line}</span>`).join(" ")}</p>
-        <ol class="solo-order" role="list" aria-label="Ordre de parole">${order.map(speaker).join("")}</ol>${trump}</div>` : `${trump}${[1, 2, 3].map(place).join("")}
-        <div class="solo-trick">${trick.map(item => cardFace(item.card, `from${item.seat}${item.seat === best.seat ? " is-best" : ""}${fresh && item === arrived ? " is-new" : ""}`)).join("")}</div></div>`}
+        <ol class="solo-order" role="list" aria-label="Ordre de parole">${order.map(speaker).join("")}</ol>${trump}</div>` : `${trump}${names.map((_, seat) => place(seat)).join("")}</div>`}
       <div class="wrap solo-hand">
-        ${pad ? "" : `<div class="solo-line">${talking ? avatar(0) : face(0)}<p>${message()}</p>${talking ? "" : `<small class="${style}">${note}</small>`}${yours ? adviceButton("btn small on-field") : ""}</div>`}
+        ${pad ? "" : `<div class="solo-line">${talking ? avatar(0) : ""}<p>${message()}</p>${yours ? adviceButton("btn small on-field") : ""}</div>`}
         ${(pause === "new" ? [] : rows).map(row => `<div class="hand-row">${row.map(card => `<button type="button" data-action="solo-card" data-value="${card}" aria-label="${capital(cardName(card))}" class="${allowed.includes(card) ? "" : "is-shut"}${tip?.card === card ? " is-tip" : ""}" ${pad ? 'tabindex="-1"' : ""}>${cardFace(card)}</button>`).join("")}</div>`).join("")}</div>
       ${pad ? `<section class="pad${pause ? " solo-pause" : ""}" aria-labelledby="solo-pad">${pause ? pausePad() : game.phase === "trump" ? trumpPad() : kind === "rikiki" ? announcePad() : auctionPad()}</section>` : ""}
     </section>`;
